@@ -22,6 +22,8 @@ export default function NameScreen() {
   const hi  = '#111111';
   const mid = '#888';
   const lo  = '#E8E3DC';
+  // Darker than `lo` so the placeholder reads clearly on the cream background.
+  const placeholderColor = '#BDB5AB';
 
   const fade       = useRef(new Animated.Value(0)).current;
   const slideY     = useRef(new Animated.Value(24)).current;
@@ -71,12 +73,12 @@ export default function NameScreen() {
                 value={name}
                 onChangeText={(value) => updateDraft({ name: value })}
                 placeholder="Your first name"
-                placeholderTextColor={lo}
+                placeholderTextColor={placeholderColor}
                 autoCapitalize="words"
                 returnKeyType="done"
                 onFocus={() => setFocus(true)}
                 onBlur={() => setFocus(false)}
-                onSubmitEditing={() => canContinue && router.push({ pathname: '/onboarding/reveal', params: { ...params, name: name.trim() } })}
+                onSubmitEditing={() => canContinue && router.push({ pathname: '/onboarding/sources', params: { ...params, name: name.trim() } })}
               />
               {/* Underline */}
               <View style={[s.underlineTrack, { backgroundColor: lo }]}>
@@ -96,7 +98,7 @@ export default function NameScreen() {
         <PrimaryCTA
           label="Continue"
           disabled={!canContinue}
-          onPress={() => router.push({ pathname: '/onboarding/reveal', params: { ...params, name: name.trim() } })}
+          onPress={() => router.push({ pathname: '/onboarding/sources', params: { ...params, name: name.trim() } })}
         />
       </View>
     </KeyboardAvoidingView>
@@ -112,7 +114,13 @@ const s = StyleSheet.create({
   whyWeAsk: { marginBottom: 4 },
 
   inputWrap:      { marginTop: 36, gap: 0 },
-  input:          { fontSize: 38, fontWeight: '700', letterSpacing: -1, paddingVertical: 8, paddingHorizontal: 0 },
+  // Explicit height: without it iOS sizes a single-line input from the font's
+  // ascent only and clips the bottom of large text and its placeholder.
+  input:          {
+    fontSize: 36, fontWeight: '700', letterSpacing: -0.8,
+    height: 60, paddingVertical: 0, paddingHorizontal: 0,
+    textAlignVertical: 'center', includeFontPadding: false,
+  },
   underlineTrack: { height: 1.5, overflow: 'hidden' },
   underlineFill:  { height: 1.5, backgroundColor: '#F97316' },
 

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CYCLE_ENABLED } from '@/constants/features';
 import { useTheme } from '@/hooks/use-theme';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -64,7 +65,7 @@ interface FaqItem {
   answer:   string;
 }
 
-const FAQ_ITEMS: FaqItem[] = [
+const BASE_FAQ_ITEMS: FaqItem[] = [
   {
     question: 'How do I log a meal?',
     answer:   'Go to the Log tab and tap on any meal slot (Breakfast, Lunch, Dinner, or Snack). You can enter food items manually with calories and macros, or use photo analysis to estimate nutrition from a picture of your meal.',
@@ -79,7 +80,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     question: 'How is my daily calorie target calculated?',
-    answer:   'Your target is based on the Mifflin-St Jeor equation, which uses your age, sex, height, and weight to estimate your basal metabolic rate (BMR). This is then adjusted for your activity level and fitness goal (lose weight, build muscle, maintain, or boost energy).',
+    answer:   'Your target is based on the Mifflin-St Jeor equation, which uses your age, sex, height, and weight to estimate your basal metabolic rate (BMR). This is multiplied by an activity factor, then adjusted for your goal: 500 kcal less to lose weight, 300 kcal more to build muscle. It never goes below 1,200 kcal for women or 1,500 kcal for men. See Profile → Health Sources for the research behind every calculation.',
   },
   {
     question: 'How does sleep tracking work?',
@@ -89,11 +90,18 @@ const FAQ_ITEMS: FaqItem[] = [
     question: 'Can I edit or delete a logged entry?',
     answer:   'Yes. Tap on any logged meal, workout, or sleep entry to view its details. From there you can edit the values or delete the entry entirely. Changes are reflected immediately on your dashboard.',
   },
+];
+
+const CYCLE_FAQ_ITEMS: FaqItem[] = [
   {
     question: 'What do the cycle phases mean?',
     answer:   'Your menstrual cycle has four phases: Menstrual (period days: rest and gentle movement), Follicular (energy starts rising, great for new goals), Ovulation (peak strength and energy), and Luteal (wind down and prioritise recovery). RoundFit tracks these to give you phase-aware tips.',
   },
 ];
+
+const FAQ_ITEMS: FaqItem[] = CYCLE_ENABLED
+  ? [...BASE_FAQ_ITEMS, ...CYCLE_FAQ_ITEMS]
+  : BASE_FAQ_ITEMS;
 
 // ── Screen ─────────────────────────────────────────────────────────────────
 

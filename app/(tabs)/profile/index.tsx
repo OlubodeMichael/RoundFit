@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import {
   Award,
   Bell,
+  BookOpen,
   CreditCard,
   FileText,
   Flower2,
@@ -131,6 +132,9 @@ export default function ProfileScreen() {
       <ProfileGroup P={P} title="Support & Help">
         <ProfileRow P={P} icon={HelpCircle} label="Help Center"
           onPress={() => router.push('/(tabs)/profile/help')} />
+        <ProfileDivider P={P} />
+        <ProfileRow P={P} icon={BookOpen} label="Health Sources"
+          onPress={() => router.push('/(tabs)/profile/sources')} />
         <ProfileDivider P={P} />
         <ProfileRow P={P} icon={Shield} label="Privacy Policy"
           onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />

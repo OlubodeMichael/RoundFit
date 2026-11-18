@@ -36,7 +36,16 @@ export default function HardPaywallScreen() {
   const params = useLocalSearchParams<{ source?: string }>();
   const posthog = usePostHog();
   const { status: authStatus, user } = useAuth();
-  const { status, offerings, offeringsUnavailable, purchase, restore } = useSubscription();
+  const {
+    status,
+    offerings,
+    offeringsUnavailable,
+    offeringsError,
+    reloadOfferings,
+    purchase,
+    restore,
+  } = useSubscription();
+  const [retrying, setRetrying] = useState(false);
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [annualTrialEligible, setAnnualTrialEligible] = useState(false);
@@ -63,6 +72,27 @@ export default function HardPaywallScreen() {
     }
     if (signedIn) router.replace('/(tabs)');
     else router.push({ pathname: '/auth/sign-up-options', params } as never);
+  };
+
+  // Report the real reason plans failed to load; release builds have no console.
+  useEffect(() => {
+    if (!offeringsError) return;
+    posthog.capture('paywall_offerings_failed', {
+      code: offeringsError.code,
+      message: offeringsError.message,
+      underlying: offeringsError.underlying,
+      storefront: offeringsError.storefront,
+    });
+  }, [offeringsError, posthog]);
+
+  const handleRetry = async () => {
+    setRetrying(true);
+    setMessage(null);
+    try {
+      await reloadOfferings();
+    } finally {
+      setRetrying(false);
+    }
   };
 
   useEffect(() => {
@@ -163,10 +193,15 @@ export default function HardPaywallScreen() {
   // sell, which otherwise reads as a permanent "Loading plans…". When it is set
   // the router gate stands down, so Close genuinely leaves the paywall and the
   // copy has to say so.
+  const errorDetail = offeringsError
+    ? ` (code ${offeringsError.code}${offeringsError.storefront ? `, store ${offeringsError.storefront}` : ''})`
+    : '';
   const unavailableMessage = !isPurchasesConfigured()
     ? 'Subscriptions are unavailable on this build.'
+    : retrying
+      ? 'Loading plans…'
     : offeringsUnavailable
-      ? 'Plans are unavailable right now. You can keep using the app and subscribe later.'
+      ? `Plans are unavailable right now. You can keep using the app and subscribe later.${errorDetail}`
       : status === 'loading' || !offerings
         ? 'Loading plans…'
         : !annual || !monthly
@@ -186,6 +221,11 @@ export default function HardPaywallScreen() {
       onClose={proceed}
       onContinue={(plan) => void handlePurchase(plan)}
       onRestore={() => void handleRestore()}
+      onRetry={
+        isPurchasesConfigured() && (offeringsUnavailable || (!annual && status !== 'loading'))
+          ? () => void handleRetry()
+          : undefined
+      }
     />
   );
 }

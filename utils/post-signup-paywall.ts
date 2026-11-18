@@ -13,11 +13,15 @@
  *
  * Not persisted. A cold start is never "just signed up".
  */
+import { clearPendingTargets, promotePendingTargets } from '@/utils/pending-targets';
+
 let justSignedUp = false;
 
 /** Called from the auth context wherever a new account is successfully created. */
 export function markJustSignedUp() {
   justSignedUp = true;
+  // Targets edited on the sign-up screen belong to this new account.
+  promotePendingTargets();
 }
 
 /** True while a sign-up is awaiting its paywall. Does not clear the flag. */
@@ -35,4 +39,5 @@ export function consumeSignupPaywall(): boolean {
 /** Clears without consuming, for sign-out and abandoned sign-up flows. */
 export function clearSignupPaywall() {
   justSignedUp = false;
+  clearPendingTargets();
 }

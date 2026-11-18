@@ -304,9 +304,14 @@ export default function RevealScreen() {
   const bottomFade = useRef(new Animated.Value(0)).current;
   const bottomY    = useRef(new Animated.Value(10)).current;
   const countRef   = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Prev / Continue live in the layout's shared footer, outside this screen's
+  // animated tree. They stay visible but disabled until the content has
+  // finished animating in, so nobody can skip past a half-built screen.
+  const [ctaReady, setCtaReady] = useState(false);
 
   useEffect(() => {
     if (buildingPlan) return;
+    setCtaReady(false);
     const target = calorieTarget;
     setDisplayCals(0);
     setChartReady(false);
@@ -347,7 +352,7 @@ export default function RevealScreen() {
           setTimeout(() => Animated.parallel([
             Animated.timing(bottomFade, { toValue: 1, duration: 420, useNativeDriver: true }),
             Animated.timing(bottomY,    { toValue: 0, duration: 360, easing: E, useNativeDriver: true }),
-          ]).start(), 380);
+          ]).start(() => setCtaReady(true)), 380);
         }
       }, 18);
     }, 340);
@@ -358,10 +363,15 @@ export default function RevealScreen() {
       heroY.setValue(0);
     }, 1200);
 
+    // Never leave the user without buttons if an animation callback is skipped
+    // (e.g. reduced motion or an interrupted animation).
+    const tCtaFallback = setTimeout(() => setCtaReady(true), 3500);
+
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(tFallback);
+      clearTimeout(tCtaFallback);
       if (countRef.current) clearInterval(countRef.current);
     };
   }, [buildingPlan, calorieTarget]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -562,6 +572,7 @@ export default function RevealScreen() {
       {/* ── Continue to account creation ─────────────────── */}
       <Animated.View style={[s.bottom, { opacity: bottomFade, transform: [{ translateY: bottomY }] }]}>
         <PrimaryCTA
+          locked={!ctaReady}
           disabled={savingPlan || isLoading}
           onPress={() => void handleContinue()}
           label={savingPlan

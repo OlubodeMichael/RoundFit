@@ -66,6 +66,8 @@ export interface RoundFitPaywallProps {
   onClose: () => void;
   onContinue: (plan: PaywallPlan) => void;
   onRestore?: () => void;
+  /** Shown as "Try again" when plans failed to load. */
+  onRetry?: () => void;
 }
 
 function PlanOption({
@@ -129,6 +131,7 @@ export function RoundFitPaywall({
   onClose,
   onContinue,
   onRestore,
+  onRetry,
 }: RoundFitPaywallProps) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -271,6 +274,11 @@ export function RoundFitPaywall({
           <Text style={s.previewNote}>Developer preview · No purchase will be made</Text>
         ) : (
           <View style={s.legalLinks}>
+            {onRetry ? (
+              <TouchableOpacity onPress={onRetry} disabled={purchasing}>
+                <Text style={[s.legalLink, s.retryLink]}>Try again</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity onPress={onRestore} disabled={!onRestore || purchasing}>
               <Text style={s.legalLink}>Restore</Text>
             </TouchableOpacity>
@@ -464,4 +472,5 @@ const s = StyleSheet.create({
     fontFamily: 'Archivo_600SemiBold',
     fontSize: 10,
   },
+  retryLink: { color: '#F97316' },
 });

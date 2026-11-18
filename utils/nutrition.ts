@@ -5,10 +5,14 @@
  * (see `@/context/auth-context`) so callers with raw onboarding IDs must
  * normalise first (e.g. via `sign-up.tsx`'s `mapGoal` / `mapActivity`).
  *
- * Formula references:
- *   - BMR: Mifflin-St Jeor (1990) — the current ACSM-recommended default.
- *   - Activity multipliers: Harris-Benedict-derived, commonly used in practice.
- *   - Protein g/kg: goal-aware, anchored to ISSN position stand (1.6–2.2 g/kg).
+ * Formula references (cited in-app via `@/constants/sources`, keep in sync
+ * with SOURCE_GROUPS.calorieTarget / macroTargets when changing numbers):
+ *   - BMR: Mifflin-St Jeor (1990), preferred per Frankenfield 2005.
+ *   - TDEE: BMR x activity factor (FAO/WHO/UNU 2004 method).
+ *   - Deficit -500 kcal and 1,200 / 1,500 kcal floors: AHA/ACC/TOS 2013.
+ *   - Surplus +300 kcal: Iraki 2019.
+ *   - Protein 1.6-2.0 g/kg: ISSN position stand 2017 (1.4-2.0 g/kg).
+ *   - Protein <= 35%, fat >= 20%, carbs >= 130 g: IOM DRI 2005.
  */
 
 import type { UserProfile, UserGoal } from '@/context/auth-context';
@@ -93,9 +97,23 @@ const FAT_KCAL_SHARE: Record<UserGoal, number> = {
   maintain:     0.28,
 };
 
+/** IOM AMDR upper bound for protein as a share of energy. */
+const PROTEIN_MAX_KCAL_SHARE = 0.35;
+
+/** IOM AMDR lower bound for fat as a share of energy. */
+const FAT_MIN_KCAL_SHARE = 0.20;
+
+/** IOM RDA for carbohydrate (g/day, adults). */
+const CARBS_MIN_G = 130;
+
 /** Safety floors so aggressive goals don't produce unsafe budgets. */
 const MIN_CALORIE_BUDGET_MALE   = 1500;
 const MIN_CALORIE_BUDGET_FEMALE = 1200;
+
+/** Lowest daily calorie target allowed for `sex` (AHA/ACC/TOS 2013). */
+export function minimumCalorieBudget(sex: Sex): number {
+  return sex === 'female' ? MIN_CALORIE_BUDGET_FEMALE : MIN_CALORIE_BUDGET_MALE;
+}
 
 // ── Core calculators ───────────────────────────────────────────────────────
 
@@ -130,7 +148,7 @@ export function calculateTDEE(
 export function calculateCalorieBudget(input: NutritionInput): number {
   const tdee     = calculateTDEE(input);
   const adjusted = tdee + GOAL_CALORIE_DELTA[input.goal];
-  const floor    = input.sex === 'female' ? MIN_CALORIE_BUDGET_FEMALE : MIN_CALORIE_BUDGET_MALE;
+  const floor    = minimumCalorieBudget(input.sex);
   return Math.max(floor, Math.round(adjusted));
 }
 
@@ -138,21 +156,35 @@ export function calculateCalorieBudget(input: NutritionInput): number {
  * Macro targets for a given calorie budget.
  *
  * Allocation order (protein first, fat second, carbs fill the rest):
- *   1. Protein  → fixed g/kg (goal-aware)
- *   2. Fat      → fixed share of total kcal (goal-aware)
- *   3. Carbs    → whatever kcal remain
+ *   1. Protein  → goal-aware g/kg, capped at 35% of kcal (IOM AMDR)
+ *   2. Fat      → goal-aware share of kcal (25-30%, within the 20-35% AMDR)
+ *   3. Carbs    → whatever kcal remain. If that falls under the 130 g RDA,
+ *                 fat gives way down to its 20% floor to make room.
  *
  * If `calorieBudget` is omitted it is computed from `input`.
+ * `proteinOverrideG` replaces the goal-aware protein (a user-chosen target);
+ * it is still capped at 35% of kcal.
  */
 export function calculateMacros(
   input: NutritionInput,
   calorieBudget: number = calculateCalorieBudget(input),
+  proteinOverrideG?: number,
 ): MacroTargets {
-  const proteinG    = Math.round(input.weightKg * PROTEIN_G_PER_KG[input.goal]);
-  const proteinKcal = proteinG * KCAL_PER_G_PROTEIN;
+  const proteinByWeight =
+    typeof proteinOverrideG === 'number' && proteinOverrideG > 0
+      ? Math.round(proteinOverrideG)
+      : Math.round(input.weightKg * PROTEIN_G_PER_KG[input.goal]);
+  const proteinCapG     = Math.floor((calorieBudget * PROTEIN_MAX_KCAL_SHARE) / KCAL_PER_G_PROTEIN);
+  const proteinG        = Math.max(0, Math.min(proteinByWeight, proteinCapG));
+  const proteinKcal     = proteinG * KCAL_PER_G_PROTEIN;
 
-  const fatKcal = Math.round(calorieBudget * FAT_KCAL_SHARE[input.goal]);
-  const fatG    = Math.round(fatKcal / KCAL_PER_G_FAT);
+  let fatKcal = Math.round(calorieBudget * FAT_KCAL_SHARE[input.goal]);
+  const carbsFloorKcal = CARBS_MIN_G * KCAL_PER_G_CARBS;
+  if (calorieBudget - proteinKcal - fatKcal < carbsFloorKcal) {
+    const fatFloorKcal = Math.round(calorieBudget * FAT_MIN_KCAL_SHARE);
+    fatKcal = Math.max(fatFloorKcal, calorieBudget - proteinKcal - carbsFloorKcal);
+  }
+  const fatG = Math.round(fatKcal / KCAL_PER_G_FAT);
 
   const remainingKcal = Math.max(0, calorieBudget - proteinKcal - fatKcal);
   const carbsG        = Math.round(remainingKcal / KCAL_PER_G_CARBS);

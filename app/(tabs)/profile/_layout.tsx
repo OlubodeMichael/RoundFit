@@ -15,6 +15,7 @@ export default function ProfileLayout() {
       <Stack.Screen name="notifications" />
       <Stack.Screen name="subscription" />
       <Stack.Screen name="help" />
+      <Stack.Screen name="sources" />
       <Stack.Screen name="wearable" />
     </Stack>
   );

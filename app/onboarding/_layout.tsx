@@ -59,6 +59,7 @@ export default function OnboardingLayout() {
       step: extendedPath ? 11 : 8,
       total,
     },
+    '/onboarding/sources': { step: total, total },
   };
 
   const progress = progressByPath[pathname];

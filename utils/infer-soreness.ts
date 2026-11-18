@@ -4,7 +4,7 @@ import { countConsecutiveHardDays } from '@/utils/workout-readiness';
 
 const DEFAULT_STEP_BASELINE = 7000;
 
-/** DOMS peaks 24–48 h post-effort — weight recent days, not today. */
+/** DOMS peaks 24-72 h post-effort (Cheung 2003, see constants/sources.ts): weight recent days, not today. */
 const DOMS_WEIGHT: Record<number, number> = {
   0: 0.3,
   1: 1.0,

@@ -25,7 +25,9 @@ import {
   type OnboardingRouteParams,
 } from '@/utils/onboarding-profile';
 
-const ORANGE = '#F97316';
+// Accent for links, spinner and the save button. Neutral black to match the
+// white sign-up screen.
+const ACCENT = '#000000';
 const INK = '#111110';
 const DIM = '#8C8880';
 
@@ -143,7 +145,7 @@ export function OnboardingSignupAuth({
             activeOpacity={0.85}
             onPress={() => router.replace('/onboarding/complete-profile')}
           >
-            <Ionicons name="information-circle-outline" size={18} color={ORANGE} />
+            <Ionicons name="information-circle-outline" size={18} color={ACCENT} />
             <Text style={s.incompleteText}>
               Your plan data is incomplete. Tap here to restart setup from the beginning.
             </Text>
@@ -243,7 +245,7 @@ export function OnboardingSignupAuth({
 
       <Modal visible={showLoading} transparent animationType="fade">
         <View style={s.loadingOverlay}>
-          <ActivityIndicator size="large" color={ORANGE} />
+          <ActivityIndicator size="large" color={ACCENT} />
           <Text style={s.loadingText}>Setting up your account…</Text>
         </View>
       </Modal>
@@ -269,9 +271,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: 'rgba(249,115,22,0.08)',
+    backgroundColor: 'rgba(118,118,128,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(249,115,22,0.25)',
+    borderColor: 'rgba(60,60,67,0.16)',
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -288,9 +290,9 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    backgroundColor: ORANGE,
-    borderRadius: 16,
-    paddingVertical: 18,
+    backgroundColor: ACCENT,
+    borderRadius: 999,
+    paddingVertical: 17,
   },
   savePlanBtnText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
   appleBtn: {
@@ -299,32 +301,34 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     backgroundColor: '#000000',
-    minHeight: 64,
+    minHeight: 56,
     borderRadius: 999,
     paddingHorizontal: 18,
   },
   appleBtnText: {
     color: '#FFF',
-    fontFamily: 'Archivo_600SemiBold',
-    fontSize: 18,
-    letterSpacing: -0.2,
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.4,
   },
   secondaryRow: { flexDirection: 'row', gap: 10 },
   secondaryBtn: {
     flex: 1,
-    minHeight: 60,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#F2EFEB',
-    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(60,60,67,0.22)',
   },
   secondaryBtnText: {
-    color: INK,
-    fontFamily: 'Archivo_600SemiBold',
+    color: '#000000',
     fontSize: 17,
-    letterSpacing: -0.2,
+    fontWeight: '600',
+    letterSpacing: -0.4,
   },
   savingNote: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   savingNoteText: { fontFamily: 'Archivo_400Regular', fontSize: 11, color: DIM },
@@ -337,10 +341,10 @@ const s = StyleSheet.create({
   },
   legalAccent: { color: INK, fontWeight: '600' },
   loginText: { fontSize: 13, fontWeight: '500', color: DIM, textAlign: 'center' },
-  loginAccent: { color: ORANGE, fontWeight: '700' },
+  loginAccent: { color: ACCENT, fontWeight: '700', textDecorationLine: 'underline' },
   loadingOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(249,248,246,0.94)',
+    backgroundColor: 'rgba(255,255,255,0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 14,

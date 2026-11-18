@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { consumePromotedTargets } from "@/utils/pending-targets";
 import type { DeleteAccountInput } from "@/types/account-deletion";
 import {
     apiFetch,
@@ -1395,6 +1396,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  // Targets edited on the sign-up screen, before the account existed. The
+  // backend computed its own budget at sign-up; overwrite it with the user's
+  // choice once the new account is signed in. See utils/pending-targets.ts.
+  useEffect(() => {
+    if (status !== "authenticated" || !user) return;
+    const edited = consumePromotedTargets();
+    if (edited) void updateProfile(edited);
+  }, [status, user, updateProfile]);
 
   // ── Refresh user ─────────────────────────────────────────────────────────
   const refreshUser = useCallback(async () => {

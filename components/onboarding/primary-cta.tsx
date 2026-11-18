@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { type StyleProp, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, type StyleProp, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { safeBack } from '@/utils/navigation';
@@ -11,10 +11,18 @@ interface Props {
   onPress: () => void;
   disabled?: boolean;
   hidden?: boolean;
+  /** Shows both Prev and Continue but disables them (e.g. while content animates in). */
+  locked?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-type FooterAction = { label: string; onPress: () => void; disabled: boolean; hidden: boolean };
+type FooterAction = {
+  label: string;
+  onPress: () => void;
+  disabled: boolean;
+  hidden: boolean;
+  locked: boolean;
+};
 type FooterContextValue = {
   action: FooterAction | null;
   register: (action: FooterAction) => void;
@@ -35,23 +43,25 @@ function FooterButtons({ action, style }: { action: FooterAction; style?: StyleP
   return (
     <View style={[s.row, style]}>
       <TouchableOpacity
-        style={s.previous}
+        style={[s.previous, { opacity: action.locked ? 0.35 : 1 }]}
         activeOpacity={0.72}
+        disabled={action.locked}
         onPress={() => safeBack(router, '/auth')}
         accessibilityRole="button"
         accessibilityLabel="Previous question"
+        accessibilityState={{ disabled: action.locked }}
       >
         <Ionicons name="arrow-back" size={17} color="#111111" />
         <Text style={s.previousLabel}>Prev</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={[s.cta, { opacity: action.disabled ? 0.35 : 1 }]}
+        style={[s.cta, { opacity: action.disabled || action.locked ? 0.35 : 1 }]}
         activeOpacity={0.85}
-        disabled={action.disabled}
+        disabled={action.disabled || action.locked}
         onPress={action.onPress}
         accessibilityRole="button"
-        accessibilityState={{ disabled: action.disabled }}
+        accessibilityState={{ disabled: action.disabled || action.locked }}
       >
         <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{action.label}</Text>
         <View style={s.arrowDisc}>
@@ -66,17 +76,30 @@ function FooterButtons({ action, style }: { action: FooterAction; style?: StyleP
 export function OnboardingFooter() {
   const context = useContext(FooterContext);
   const insets = useSafeAreaInsets();
-  if (!context?.action || context.action.hidden) return null;
+  const visible = !!context?.action && !context.action.hidden;
+  const fade = useRef(new Animated.Value(visible ? 1 : 0)).current;
+
+  // Fade in whenever the footer goes from hidden to shown, so screens that hold
+  // their buttons back until their content has animated in don't make them pop.
+  useEffect(() => {
+    if (!visible) {
+      fade.setValue(0);
+      return;
+    }
+    Animated.timing(fade, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+  }, [visible, fade]);
+
+  if (!visible || !context?.action) return null;
 
   return (
-    <View style={[s.shell, { paddingBottom: insets.bottom + 12 }]}>
+    <Animated.View style={[s.shell, { paddingBottom: insets.bottom + 12, opacity: fade }]}>
       <FooterButtons action={context.action} />
-    </View>
+    </Animated.View>
   );
 }
 
 /** Registers a screen's action with the persistent footer. */
-export function PrimaryCTA({ label, onPress, disabled = false, hidden = false, style }: Props) {
+export function PrimaryCTA({ label, onPress, disabled = false, hidden = false, locked = false, style }: Props) {
   const context = useContext(FooterContext);
   const register = context?.register;
   const onPressRef = useRef(onPress);
@@ -85,12 +108,12 @@ export function PrimaryCTA({ label, onPress, disabled = false, hidden = false, s
   useFocusEffect(
     useCallback(() => {
       if (!register) return;
-      register({ label, disabled, hidden, onPress: () => onPressRef.current() });
-    }, [disabled, hidden, label, register]),
+      register({ label, disabled, hidden, locked, onPress: () => onPressRef.current() });
+    }, [disabled, hidden, locked, label, register]),
   );
 
   if (context || hidden) return null;
-  return <FooterButtons action={{ label, disabled, hidden, onPress }} style={style} />;
+  return <FooterButtons action={{ label, disabled, hidden, locked, onPress }} style={style} />;
 }
 
 const s = StyleSheet.create({

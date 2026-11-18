@@ -1,7 +1,14 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import type { MealItem } from '@/hooks/use-food';
 
-const cacheDir = new Directory(Paths.cache, 'photo_analysis');
+// Created lazily: building it at import time crashes on web, where
+// expo-file-system is unsupported. Every caller below already catches errors,
+// so on web the cache simply misses.
+let cacheDirInstance: Directory | null = null;
+function getCacheDir(): Directory {
+  if (!cacheDirInstance) cacheDirInstance = new Directory(Paths.cache, 'photo_analysis');
+  return cacheDirInstance;
+}
 
 // djb2 hash over a sample of the base64 — fast fingerprint, no crypto needed
 function hashBase64(b64: string): string {
@@ -13,13 +20,15 @@ function hashBase64(b64: string): string {
   return h.toString(16);
 }
 
-function ensureDir(): void {
-  if (!cacheDir.exists) cacheDir.create({ intermediates: true });
+function ensureDir(): Directory {
+  const dir = getCacheDir();
+  if (!dir.exists) dir.create({ intermediates: true });
+  return dir;
 }
 
 export async function getCachedAnalysis(base64Image: string): Promise<MealItem | null> {
   try {
-    ensureDir();
+    const cacheDir = ensureDir();
     const file = new File(cacheDir, `${hashBase64(base64Image)}.json`);
     if (!file.exists) return null;
     const raw = await file.text();
@@ -31,7 +40,7 @@ export async function getCachedAnalysis(base64Image: string): Promise<MealItem |
 
 export function cacheAnalysis(base64Image: string, result: MealItem): void {
   try {
-    ensureDir();
+    const cacheDir = ensureDir();
     const file = new File(cacheDir, `${hashBase64(base64Image)}.json`);
     if (!file.exists) file.create();
     file.write(JSON.stringify(result));
@@ -43,7 +52,7 @@ export function cacheAnalysis(base64Image: string, result: MealItem): void {
 /** Copy a temp camera URI into the cache dir so it survives the app session. */
 export function persistCameraPhoto(tempUri: string): string {
   try {
-    ensureDir();
+    const cacheDir = ensureDir();
     const src  = new File(tempUri);
     const dest = new File(cacheDir, `photo_${Date.now()}.jpg`);
     src.copy(dest);
@@ -56,6 +65,7 @@ export function persistCameraPhoto(tempUri: string): string {
 /** Delete cache files older than maxAgeDays (default 7). */
 export function prunePhotoCache(maxAgeDays = 7): void {
   try {
+    const cacheDir = getCacheDir();
     if (!cacheDir.exists) return;
     const cutoff = Date.now() - maxAgeDays * 86_400_000;
     for (const entry of cacheDir.list()) {
