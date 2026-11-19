@@ -4,7 +4,7 @@ import {
   mapOnboardingGoal,
   mapOnboardingSex,
 } from '@/utils/onboarding-mapping';
-import { hasActiveUserSession, type UserGoal, type UserProfile } from '@/context/auth-context';
+import { hasActiveUserSession, type UserGoal } from '@/context/auth-context';
 import { isAwaitingSignupPaywall } from '@/utils/post-signup-paywall';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -19,16 +19,11 @@ import {
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Reanimated, {
-  Easing as ReanimatedEasing,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { PrimaryCTA } from '@/components/onboarding/primary-cta';
+import { PlanBuilder } from '@/components/onboarding/PlanBuilder';
 import Svg, {
   Circle,
   Defs,
@@ -42,25 +37,30 @@ import Svg, {
 } from 'react-native-svg';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 // ── Palette ────────────────────────────────────────────────────────────────
-const BG     = '#F9F8F6';
-const INK    = '#111110';
-const DIM    = '#8C8880';
-const ORANGE = '#F97316';
+// Matches the onboarding footer so the page and the CTA read as one surface.
+const BG        = '#FAFAF8';
+const ORANGE    = '#F97316';
+// iOS system label colors and tints, shared with the sign-up screen.
+const CARD      = '#FFFFFF';
+const LABEL     = '#000000';
+const SECONDARY = '#6E6E73';
+const TERTIARY  = '#AEAEB2';
+const SEPARATOR = 'rgba(60,60,67,0.12)';
+const TRACK     = '#F0F0F2';
+const GREEN     = '#34C759';
+const RED       = '#FF3B30';
 
-const MACRO_COLORS = {
-  protein: '#22C55E',
-  carbs:   '#FACC15',
-  fat:     '#A78BFA',
+type MacroIconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+// Same icons and tints as the daily targets on the sign-up screen.
+const MACRO_STYLE: Record<'protein' | 'carbs' | 'fat', { color: string; icon: MacroIconName }> = {
+  protein: { color: '#34C759', icon: 'food-drumstick' },
+  carbs:   { color: '#FFCC00', icon: 'bread-slice' },
+  fat:     { color: '#AF52DE', icon: 'peanut' },
 };
-
-const BUILD_STEPS = [
-  { title: 'Daily calorie target', detail: 'Applying your BMR and activity level' },
-  { title: 'Macro balance', detail: 'Balancing protein, carbs and fats' },
-  { title: '12-week outlook', detail: 'Mapping progress from your current weight' },
-  { title: 'Personal plan', detail: 'Bringing everything together' },
-];
 
 // ── Labels ─────────────────────────────────────────────────────────────────
 const GOAL_LABEL: Record<UserGoal, string> = {
@@ -70,40 +70,12 @@ const GOAL_LABEL: Record<UserGoal, string> = {
   maintain:     'Maintain',
 };
 
-const ACTIVITY_LABEL: Record<UserProfile['activityLevel'], string> = {
-  sedentary:         'Sedentary',
-  lightly_active:    'Lightly active',
-  moderately_active: 'Moderately active',
-  very_active:       'Very active',
-};
-
-const ACTIVITY_MULT: Record<UserProfile['activityLevel'], string> = {
-  sedentary:         '×1.20',
-  lightly_active:    '×1.38',
-  moderately_active: '×1.55',
-  very_active:       '×1.73',
-};
-
 const WEEKLY_DELTA: Record<UserGoal, number> = {
   lose_weight:  -0.45,
   build_muscle:  0.25,
   boost_energy:  0,
   maintain:      0,
 };
-
-const PROJ_UNIT: Record<UserGoal, string> = {
-  lose_weight:  'kg fat',
-  build_muscle: 'kg lean',
-  boost_energy: 'balanced',
-  maintain:     'balanced',
-};
-
-function computeReadyDays(goal: UserGoal, weightKg: number): number {
-  const rate = Math.abs(WEEKLY_DELTA[goal]);
-  if (rate === 0) return 30;
-  const target = goal === 'lose_weight' ? weightKg * 0.03 : 1.5;
-  return Math.round((target / rate) * 7);
-}
 
 // ── Screen ─────────────────────────────────────────────────────────────────
 export default function RevealScreen() {
@@ -125,66 +97,6 @@ export default function RevealScreen() {
   } = useAuth();
   const [savingPlan, setSavingPlan] = useState(false);
   const [buildingPlan, setBuildingPlan] = useState(true);
-  const [buildProgress, setBuildProgress] = useState(8);
-  const [buildStep, setBuildStep] = useState(0);
-  const reducedMotion = useReducedMotion();
-  const loaderProgress = useSharedValue(0.08);
-  const loaderOpacity = useSharedValue(1);
-
-  const loaderBarStyle = useAnimatedStyle(() => ({
-    width: loaderProgress.get() * Math.max(scrW - 48, 0),
-  }));
-  const loaderContentStyle = useAnimatedStyle(() => ({
-    opacity: loaderOpacity.get(),
-  }));
-
-  useEffect(() => {
-    const duration = reducedMotion ? 900 : 2800;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const scheduleStep = (at: number, step: number) => {
-      timers.push(setTimeout(() => {
-        setBuildStep(step);
-      }, at));
-    };
-
-    setBuildProgress(8);
-    setBuildStep(0);
-    loaderProgress.set(0.08);
-    loaderOpacity.set(1);
-    loaderProgress.set(withTiming(1, {
-      duration,
-      easing: ReanimatedEasing.linear,
-    }));
-
-    const startedAt = Date.now();
-    const progressTimer = setInterval(() => {
-      const elapsed = Date.now() - startedAt;
-      setBuildProgress(Math.min(100, Math.max(8, Math.round(elapsed / duration * 100))));
-    }, 100);
-
-    scheduleStep(duration * 0.22, 1);
-    scheduleStep(duration * 0.48, 2);
-    scheduleStep(duration * 0.74, 3);
-    scheduleStep(duration * 0.93, 4);
-
-    timers.push(setTimeout(() => {
-      clearInterval(progressTimer);
-      setBuildProgress(100);
-      loaderOpacity.set(withTiming(0, {
-        duration: reducedMotion ? 0 : 180,
-        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
-      }));
-    }, duration));
-    timers.push(setTimeout(
-      () => setBuildingPlan(false),
-      duration + (reducedMotion ? 0 : 180),
-    ));
-
-    return () => {
-      clearInterval(progressTimer);
-      timers.forEach(clearTimeout);
-    };
-  }, [loaderOpacity, loaderProgress, reducedMotion]);
 
   useEffect(() => {
     // A just-created account is routed by the gate in `app/_layout.tsx`, which
@@ -234,12 +146,9 @@ export default function RevealScreen() {
     router.push({ pathname: '/auth/sign-up-options', params } as never);
   }
   const goalLabel    = GOAL_LABEL[canonicalGoal];
-  const actLabel     = ACTIVITY_LABEL[canonicalActivity];
   const isImperial   = parseOnboardingParam(params.unit) === 'imperial';
   const weightFactor = isImperial ? 2.20462 : 1;
   const weightUnit   = isImperial ? 'lb' : 'kg';
-  const weightLabel  = `${Math.round(weightKg * weightFactor)} ${weightUnit}`;
-  const readyDays    = computeReadyDays(canonicalGoal, weightKg);
   const caloricDelta = plan.calorieBudget - plan.tdee;
 
   // Macros with percentage + kcal
@@ -247,9 +156,9 @@ export default function RevealScreen() {
     const p   = plan.macros;
     const tot = plan.calorieBudget;
     return [
-      { key: 'protein', label: 'Protein', grams: p.proteinG, kcal: p.proteinKcal, pct: Math.round(p.proteinKcal / tot * 100), color: MACRO_COLORS.protein },
-      { key: 'carbs',   label: 'Carbs',   grams: p.carbsG,   kcal: p.carbsKcal,   pct: Math.round(p.carbsKcal   / tot * 100), color: MACRO_COLORS.carbs   },
-      { key: 'fat',     label: 'Fat',     grams: p.fatG,     kcal: p.fatKcal,     pct: Math.round(p.fatKcal     / tot * 100), color: MACRO_COLORS.fat     },
+      { key: 'protein', label: 'Protein', grams: p.proteinG, kcal: p.proteinKcal, pct: Math.round(p.proteinKcal / tot * 100), ...MACRO_STYLE.protein },
+      { key: 'carbs',   label: 'Carbs',   grams: p.carbsG,   kcal: p.carbsKcal,   pct: Math.round(p.carbsKcal   / tot * 100), ...MACRO_STYLE.carbs   },
+      { key: 'fat',     label: 'Fat',     grams: p.fatG,     kcal: p.fatKcal,     pct: Math.round(p.fatKcal     / tot * 100), ...MACRO_STYLE.fat     },
     ];
   }, [plan]);
 
@@ -270,14 +179,8 @@ export default function RevealScreen() {
   );
   const projEnd   = projPoints[12];
   const projDelta = projEnd - weightKg;
-  const projColor = projDelta < 0 ? '#EF4444' : '#22C55E';
   const projSign  = projDelta >= 0 ? '+' : '-';
   const displayProjDelta = Math.abs(projDelta * weightFactor);
-  const projectionUnit = canonicalGoal === 'lose_weight'
-    ? `${weightUnit} fat`
-    : canonicalGoal === 'build_muscle'
-      ? `${weightUnit} lean`
-      : PROJ_UNIT[canonicalGoal];
 
   const [chartSize, setChartSize] = useState({
     width: scrW - 72,
@@ -303,6 +206,7 @@ export default function RevealScreen() {
   const bodyY      = useRef(new Animated.Value(8)).current;
   const bottomFade = useRef(new Animated.Value(0)).current;
   const bottomY    = useRef(new Animated.Value(10)).current;
+  const ringProgress = useRef(new Animated.Value(0)).current;
   const countRef   = useRef<ReturnType<typeof setInterval> | null>(null);
   // Prev / Continue live in the layout's shared footer, outside this screen's
   // animated tree. They stay visible but disabled until the content has
@@ -321,6 +225,7 @@ export default function RevealScreen() {
     bodyY.setValue(8);
     bottomFade.setValue(0);
     bottomY.setValue(10);
+    ringProgress.setValue(0);
 
     const E = Easing.out(Easing.cubic);
     Animated.timing(topFade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -335,6 +240,10 @@ export default function RevealScreen() {
         Animated.timing(heroFade, { toValue: 1, duration: 500, useNativeDriver: true }),
         Animated.timing(heroY,    { toValue: 0, duration: 440, easing: E, useNativeDriver: true }),
       ]).start();
+      // Ring segments draw in sequence while the calorie number counts up.
+      Animated.timing(ringProgress, {
+        toValue: 1, duration: 1100, easing: E, useNativeDriver: false,
+      }).start();
 
       const step = Math.max(1, Math.ceil(target / 50));
       let cur = 0;
@@ -378,58 +287,20 @@ export default function RevealScreen() {
 
   if (buildingPlan) {
     return (
-      <View style={[s.loaderRoot, { paddingTop: insets.top + 20 }]}>
-        <Reanimated.View style={[s.loaderContent, loaderContentStyle]}>
-          <View style={s.loaderEyebrow}>
-            <View style={s.loaderEyebrowDot} />
-            <Text style={s.loaderEyebrowText}>BUILDING YOUR PLAN</Text>
-          </View>
-
-          <View style={s.loaderMain}>
-            <Text style={s.loaderPercent}>{buildProgress}%</Text>
-            <Text style={s.loaderHeadline}>Putting your plan together</Text>
-            <Text style={s.loaderStatus}>
-              {BUILD_STEPS[Math.min(buildStep, BUILD_STEPS.length - 1)].detail}
-            </Text>
-
-            <View style={s.loaderTrack}>
-              <Reanimated.View style={[s.loaderFill, loaderBarStyle]} />
-            </View>
-
-            <View style={s.loaderChecklist}>
-              {BUILD_STEPS.map((step, index) => {
-                const complete = buildStep > index;
-                const active = buildStep === index;
-                return (
-                  <View key={step.title} style={s.loaderStep}>
-                    <View style={[
-                      s.loaderStepIcon,
-                      complete && s.loaderStepIconComplete,
-                      active && s.loaderStepIconActive,
-                    ]}>
-                      {complete ? (
-                        <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-                      ) : active ? (
-                        <View style={s.loaderActiveDot} />
-                      ) : null}
-                    </View>
-                    <View style={s.loaderStepCopy}>
-                      <Text style={[s.loaderStepTitle, (complete || active) && s.loaderStepTitleOn]}>
-                        {step.title}
-                      </Text>
-                      <Text style={s.loaderStepDetail}>{step.detail}</Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        </Reanimated.View>
-
+      <>
+        <PlanBuilder onDone={() => setBuildingPlan(false)} />
         <PrimaryCTA label="Continue" disabled hidden onPress={() => undefined} />
-      </View>
+      </>
     );
   }
+
+  // Macros count up with the calorie number so the whole card fills together.
+  const countFraction = calorieTarget > 0 && displayCals > 0
+    ? Math.min(1, displayCals / calorieTarget)
+    : 1;
+  const ringSize   = compact ? 116 : 148;
+  const ringStroke = compact ? 11 : 14;
+  const goalLabelShort = caloricDelta > 0 ? 'ADDED' : caloricDelta < 0 ? 'CUT' : 'CHANGE';
 
   return (
     <View style={[s.root, { paddingTop: insets.top + (compact ? 6 : 12) }]}>
@@ -437,94 +308,75 @@ export default function RevealScreen() {
         {/* ── Status row ───────────────────────────────────── */}
         <Animated.View style={[s.topRow, { opacity: topFade }]}>
           <View style={s.readyBadge}>
-            <View style={s.readyDot} />
+            <Ionicons name="checkmark-circle" size={17} color={GREEN} />
             <Text style={s.readyText}>Plan ready</Text>
           </View>
-          <Text style={s.daysText}>Ready in {readyDays} days</Text>
         </Animated.View>
 
         {/* ── Greeting ─────────────────────────────────────── */}
         <Animated.View style={[s.intro, { opacity: headFade, transform: [{ translateY: headY }] }]}>
-          <Text style={s.greeting}>Hi, {name}.</Text>
-          <Text style={s.greetingSub}>Here’s the plan built from your answers.</Text>
+          <Text style={[s.greeting, compact && s.greetingCompact]} numberOfLines={1}>Hi, {name}.</Text>
+          <Text style={s.greetingSub} numberOfLines={1}>Your plan to {goalLabel.toLowerCase()}.</Text>
         </Animated.View>
 
-        {/* ── Hero number ──────────────────────────────────── */}
-        {/* No `adjustsFontSizeToFit`: it blanks this large hero number on iOS
-            (the bottom TARGET stat — a plain Text — renders the same value
-            fine). No opacity gate either, so the number can't be hidden by an
+        {/* ── Hero: calorie target inside the macro ring ───── */}
+        {/* No `adjustsFontSizeToFit`: it blanks this large hero number on iOS.
+            No opacity gate either, so the number can't be hidden by an
             unfinished animation. Show the target immediately and let the
             count-up animate `displayCals` toward it. */}
-        <Animated.View style={[s.heroCard, compact && s.heroCardCompact, { transform: [{ translateY: heroY }] }]}>
-          <View style={s.heroHeader}>
-            <Text style={s.heroEyebrow}>DAILY CALORIE TARGET</Text>
-            <View style={s.readyChip}>
-              <View style={s.readyChipDot} />
-              <Text style={s.readyChipText}>PERSONALIZED</Text>
+        <Animated.View style={[s.card, compact && s.cardCompact, { transform: [{ translateY: heroY }] }]}>
+          <View style={s.cardHeaderRow}>
+            <View style={s.cardTitleRow}>
+              <MaterialCommunityIcons name="fire" size={16} color={RED} />
+              <Text style={s.cardTitle}>Eat each day</Text>
             </View>
           </View>
 
-          <View style={s.targetRow}>
-            <Text style={[s.calNumber, compact && s.calNumberCompact]} numberOfLines={1}>
-              {(displayCals > 0 ? displayCals : calorieTarget).toLocaleString()}
-            </Text>
-            <View style={s.targetUnitBlock}>
+          <View style={[s.heroBody, compact && s.heroBodyCompact]}>
+            <MacroRing
+              size={ringSize}
+              stroke={ringStroke}
+              segments={macroData}
+              progress={ringProgress}
+            >
+              <Text style={[s.calNumber, compact && s.calNumberCompact]} numberOfLines={1}>
+                {(displayCals > 0 ? displayCals : calorieTarget).toLocaleString()}
+              </Text>
               <Text style={s.calUnit}>kcal</Text>
-              <Text style={s.calPerDay}>per day</Text>
-            </View>
-          </View>
+            </MacroRing>
 
-          <View style={s.heroPills}>
-            {[weightLabel, goalLabel, actLabel].map((t) => (
-              <View key={t} style={s.heroPill}>
-                <Text style={s.heroPillText} numberOfLines={1}>{t}</Text>
-              </View>
-            ))}
+            <View style={s.macroList}>
+              {macroData.map((m, i) => (
+                <View key={m.key} style={[s.macroRow, i > 0 && s.macroRowDivider]}>
+                  <View style={[s.macroIcon, { backgroundColor: m.color }]}>
+                    <MaterialCommunityIcons name={m.icon} size={13} color="#FFFFFF" />
+                  </View>
+                  <View style={s.macroCopy}>
+                    <Text style={s.macroName}>{m.label}</Text>
+                    <Text style={s.macroGrams}>
+                      {Math.round(m.grams * countFraction)}
+                      <Text style={s.macroGUnit}> g</Text>
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
           </View>
         </Animated.View>
 
         {/* ── Cards ────────────────────────────────────────── */}
         <Animated.View style={[s.cards, { opacity: bodyFade, transform: [{ translateY: bodyY }] }]}>
-          {/* Macro split */}
-          <View style={[s.macroCard, compact && s.cardCompact]}>
-            <View style={s.cardHeaderRow}>
-              <Text style={s.cardLabel}>DAILY MACROS</Text>
-              <Text style={s.cardHint}>Built for {goalLabel.toLowerCase()}</Text>
-            </View>
-            <View style={s.macroBar}>
-              {macroData.map(m => (
-                <View key={m.key} style={{ flex: m.pct, backgroundColor: m.color }} />
-              ))}
-            </View>
-            <View style={s.macroGrid}>
-              {macroData.map(m => (
-                <View key={m.key} style={{ flex: 1 }}>
-                  <View style={s.macroDotRow}>
-                    <View style={[s.macroDot, { backgroundColor: m.color }]} />
-                    <Text style={s.macroName}>{m.label}</Text>
-                  </View>
-                  <Text style={s.macroGrams}>
-                    {m.grams}<Text style={s.macroGUnit}>g</Text>
-                  </Text>
-                  <Text style={s.macroMeta}>{m.pct}% of calories</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
           {/* 12-week projection */}
-          <View style={[s.projectionCard, compact && s.cardCompact, compact && s.projectionCardCompact]}>
+          <View style={[s.card, s.projectionCard, compact && s.cardCompact, compact && s.projectionCardCompact]}>
             <View style={s.cardHeaderRow}>
-              <View>
-                <Text style={s.cardLabel}>12-WEEK OUTLOOK</Text>
-                <Text style={s.projectionTitle}>
-                  {projDelta === 0 ? 'Maintain your current pace' : `${projSign}${displayProjDelta.toFixed(1)} ${projectionUnit}`}
-                </Text>
-              </View>
-              <View style={[s.projectionBadge, { backgroundColor: `${projColor}18` }]}>
-                <Text style={[s.projDelta, { color: projColor }]}>WEEK 12</Text>
+              <View style={s.cardTitleRow}>
+                <MaterialCommunityIcons name="chart-line-variant" size={16} color={ORANGE} />
+                <Text style={s.cardTitle}>In 12 weeks</Text>
               </View>
             </View>
+            <Text style={[s.projectionTitle, compact && s.projectionTitleCompact]}>
+              {projDelta === 0 ? 'Stay steady' : `${projSign}${displayProjDelta.toFixed(1)} ${weightUnit}`}
+            </Text>
             <View
               style={[s.chartArea, compact && s.chartAreaCompact]}
               onLayout={(event) => {
@@ -549,23 +401,23 @@ export default function RevealScreen() {
               />
             </View>
             <View style={s.projFooter}>
-              <Text style={s.projLabel}>Now · {(weightKg * weightFactor).toFixed(isImperial ? 0 : 1)} {weightUnit}</Text>
-              <Text style={s.projLabel}>{(projEnd * weightFactor).toFixed(1)} {weightUnit} projected</Text>
+              <Text style={s.projLabel}>Today</Text>
+              <Text style={s.projLabelStrong}>{(projEnd * weightFactor).toFixed(1)} {weightUnit}</Text>
             </View>
           </View>
 
-          {/* BMR · TDEE · GOAL CHANGE */}
-          <View style={s.statsRow}>
-            <StatCard label="BMR" value={plan.bmr} sub="at rest" />
-            <StatCard label="TDEE" value={plan.tdee} sub={ACTIVITY_MULT[canonicalActivity]} />
-            <StatCard
-              label="GOAL CHANGE"
-              value={Math.abs(caloricDelta)}
-              sub={`${caloricDelta >= 0 ? '+' : '-'} kcal`}
-              dark
+          {/* BMR · TDEE · GOAL, one grouped card */}
+          <View style={[s.card, s.statsCard]}>
+            <Stat label="AT REST" value={plan.bmr.toLocaleString()} sub="kcal burned" />
+            <View style={s.statDivider} />
+            <Stat label="ACTIVE DAY" value={plan.tdee.toLocaleString()} sub="kcal burned" />
+            <View style={s.statDivider} />
+            <Stat
+              label={goalLabelShort}
+              value={`${caloricDelta > 0 ? '+' : caloricDelta < 0 ? '−' : ''}${Math.abs(caloricDelta).toLocaleString()}`}
+              sub="kcal for your goal"
             />
           </View>
-
         </Animated.View>
       </View>
 
@@ -586,6 +438,78 @@ export default function RevealScreen() {
   );
 }
 
+// ── Macro ring ─────────────────────────────────────────────────────────────
+// Activity-ring style: one segment per macro, sized by its share of calories,
+// drawn in sequence as `progress` runs from 0 to 1.
+function MacroRing({
+  size, stroke, segments, progress, children,
+}: {
+  size: number;
+  stroke: number;
+  segments: { key: string; pct: number; color: string }[];
+  progress: Animated.Value;
+  children: ReactNode;
+}) {
+  const r = (size - stroke) / 2;
+  const c = size / 2;
+  const circumference = 2 * Math.PI * r;
+  const total = segments.reduce((sum, seg) => sum + Math.max(0, seg.pct), 0) || 1;
+  const visible = segments.filter((seg) => seg.pct > 0).length;
+  // Round caps overhang each end by stroke / 2, so the gap must cover that.
+  const gapFrac = visible > 1 ? (stroke + 5) / circumference : 0;
+
+  let acc = 0;
+  const arcs = segments.map((seg) => {
+    const frac = Math.max(0, seg.pct) / total;
+    const start = acc;
+    acc += frac;
+    return { ...seg, start, frac, len: Math.max(0, frac - gapFrac) * circumference };
+  });
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={c} cy={c} r={r} stroke={TRACK} strokeWidth={stroke} fill="none" />
+        {arcs.map((arc) => {
+          if (arc.len <= 0) return null;
+          const end = arc.start + Math.max(arc.frac, 0.02);
+          const dashOffset = progress.interpolate({
+            inputRange: [arc.start, end],
+            outputRange: [arc.len, 0],
+            extrapolate: 'clamp',
+          });
+          const opacity = progress.interpolate({
+            inputRange: [arc.start, arc.start + 0.01],
+            outputRange: [0, 1],
+            extrapolate: 'clamp',
+          });
+          return (
+            <G
+              key={arc.key}
+              rotation={-90 + (arc.start + gapFrac / 2) * 360}
+              origin={`${c}, ${c}`}
+            >
+              <AnimatedCircle
+                cx={c}
+                cy={c}
+                r={r}
+                stroke={arc.color}
+                strokeWidth={stroke}
+                fill="none"
+                strokeLinecap="round"
+                strokeDasharray={`${arc.len} ${circumference}`}
+                strokeDashoffset={dashOffset}
+                strokeOpacity={opacity}
+              />
+            </G>
+          );
+        })}
+      </Svg>
+      {children}
+    </View>
+  );
+}
+
 // ── Projection sparkline ───────────────────────────────────────────────────
 function ProjectionChart({
   points, comparisonPoints, width, height, displayUnit, valueMultiplier, shouldAnimate,
@@ -599,7 +523,7 @@ function ProjectionChart({
   shouldAnimate: boolean;
 }) {
   const H   = height;
-  const plotLeft = 36;
+  const plotLeft = 8;
   const plotRight = width - 8;
   const verticalPad = 10;
   const axisY = H - verticalPad;
@@ -660,12 +584,6 @@ function ProjectionChart({
 
   const rightX = xs[n];
   const yTicks = [domainMax, (domainMax + domainMin) / 2, domainMin];
-  const displayedRange = rawRange * valueMultiplier;
-  const formatTick = (value: number) => (
-    displayedRange < 5
-      ? (value * valueMultiplier).toFixed(1)
-      : Math.round(value * valueMultiplier).toString()
-  );
   const comparisonLabelIndex = Math.round(n * 0.46);
   const planLabelIndex = Math.round(n * 0.72);
   const clampLabelY = (y: number) => Math.max(12, Math.min(H - 12, y));
@@ -684,20 +602,10 @@ function ProjectionChart({
           <Stop offset="1" stopColor={ORANGE} stopOpacity="0" />
         </SvgGradient>
         <SvgGradient id="comparisonFill" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#9C9892" stopOpacity="0.18" />
+          <Stop offset="0" stopColor="#8E8E93" stopOpacity="0.10" />
           <Stop offset="1" stopColor="#9C9892" stopOpacity="0" />
         </SvgGradient>
       </Defs>
-
-      <SvgText
-        x={1}
-        y={8}
-        fontFamily="Archivo_600SemiBold"
-        fontSize={8}
-        fill="#9A958E"
-      >
-        {displayUnit.toUpperCase()}
-      </SvgText>
 
       {yTicks.map((tick, index) => {
         const y = toY(tick);
@@ -713,23 +621,9 @@ function ProjectionChart({
               strokeWidth={1}
               strokeDasharray={index === yTicks.length - 1 ? undefined : '4 5'}
             />
-            <SvgText
-              x={plotLeft - 7}
-              y={y + 3}
-              textAnchor="end"
-              fontFamily="Archivo_500Medium"
-              fontSize={8.5}
-              fill="#8F8A83"
-            >
-              {formatTick(tick)}
-            </SvgText>
           </G>
         );
       })}
-
-      {/* Y axis */}
-      <Line x1={plotLeft} y1={verticalPad} x2={plotLeft} y2={axisY}
-        stroke="#111" strokeOpacity="0.18" strokeWidth={1} />
 
       {/* X axis */}
       <Line x1={plotLeft} y1={axisY} x2={rightX} y2={axisY}
@@ -748,8 +642,9 @@ function ProjectionChart({
       )}
       <Path
         d={comparisonLine}
-        stroke="#9C9892"
-        strokeWidth={2.5}
+        stroke="#C7C7CC"
+        strokeWidth={2}
+        strokeDasharray="5 5"
         fill="none"
         strokeLinecap="round"
       />
@@ -769,15 +664,15 @@ function ProjectionChart({
         width={114}
         height={20}
         rx={10}
-        fill="#F1EFEC"
+        fill="#F2F2F7"
       />
       <SvgText
         x={comparisonLabelX}
         y={comparisonLabelY + 3.5}
         textAnchor="middle"
-        fontFamily="Archivo_600SemiBold"
-        fontSize={9.5}
-        fill="#77736D"
+        fontWeight="600"
+        fontSize={10}
+        fill="#8E8E93"
       >
         Without RoundFit
       </SvgText>
@@ -793,141 +688,39 @@ function ProjectionChart({
         x={planLabelX}
         y={planLabelY + 3.5}
         textAnchor="middle"
-        fontFamily="Archivo_600SemiBold"
-        fontSize={9.5}
+        fontWeight="600"
+        fontSize={10}
         fill={ORANGE}
       >
         With RoundFit
       </SvgText>
-      <Circle cx={xs[0]} cy={ys[0]} r={5} fill={INK} stroke="#FFFFFF" strokeWidth={2} />
-      <Circle cx={xs[n]} cy={comparisonYs[n]} r={3.5} fill="#9C9892" />
-      <Circle cx={xs[n]} cy={ys[n]} r={4} fill={ORANGE} />
+      <Circle cx={xs[0]} cy={ys[0]} r={4.5} fill={LABEL} stroke="#FFFFFF" strokeWidth={2} />
+      <Circle cx={xs[n]} cy={comparisonYs[n]} r={3.5} fill="#C7C7CC" />
+      <Circle cx={xs[n]} cy={ys[n]} r={9} fill={ORANGE} fillOpacity={0.16} />
+      <Circle cx={xs[n]} cy={ys[n]} r={4.5} fill={ORANGE} stroke="#FFFFFF" strokeWidth={2} />
     </Svg>
   );
 }
 
-// ── Stat card ──────────────────────────────────────────────────────────────
-function StatCard({ label, value, sub, dark }: { label: string; value: number; sub: string; dark?: boolean }) {
+
+// ── Stat column ────────────────────────────────────────────────────────────
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <View style={[s.statCard, dark && s.statCardDark]}>
-      <Text style={[s.statLabel, dark && { color: 'rgba(255,255,255,0.5)' }]}>{label}</Text>
-      <Text style={[s.statValue, dark && { color: '#FFF' }]}>{value.toLocaleString()}</Text>
-      <Text style={[s.statSub,  { color: dark ? ORANGE : DIM }]}>{sub}</Text>
+    <View style={s.stat} accessible accessibilityLabel={`${label} ${value} ${sub}`}>
+      <Text style={s.statLabel}>{label}</Text>
+      <Text style={s.statValue} numberOfLines={1}>{value}</Text>
+      <Text style={s.statSub} numberOfLines={1}>{sub}</Text>
     </View>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  loaderRoot: {
-    flex: 1,
-    paddingHorizontal: 24,
-    backgroundColor: BG,
-  },
-  loaderContent: { flex: 1 },
-  loaderEyebrow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  loaderEyebrowDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: ORANGE },
-  loaderEyebrowText: {
-    fontFamily: 'Archivo_600SemiBold',
-    fontSize: 10,
-    letterSpacing: 1.25,
-    color: '#746F68',
-  },
-  loaderMain: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingBottom: 30,
-  },
-  loaderPercent: {
-    fontFamily: 'Archivo_600SemiBold',
-    fontSize: 68,
-    lineHeight: 74,
-    letterSpacing: -3.5,
-    color: INK,
-    fontVariant: ['tabular-nums'],
-  },
-  loaderHeadline: {
-    maxWidth: 320,
-    marginTop: 8,
-    fontFamily: 'Archivo_600SemiBold',
-    fontSize: 30,
-    lineHeight: 35,
-    letterSpacing: -1.1,
-    color: INK,
-  },
-  loaderStatus: {
-    minHeight: 21,
-    marginTop: 10,
-    fontFamily: 'Archivo_400Regular',
-    fontSize: 14,
-    lineHeight: 21,
-    color: DIM,
-  },
-  loaderTrack: {
-    width: '100%',
-    height: 6,
-    marginTop: 24,
-    borderRadius: 3,
-    overflow: 'hidden',
-    backgroundColor: '#E4DFD9',
-  },
-  loaderFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 3,
-    backgroundColor: ORANGE,
-  },
-  loaderChecklist: {
-    marginTop: 28,
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: '#F0ECE7',
-  },
-  loaderStep: {
-    minHeight: 67,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  loaderStepIcon: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: '#CEC7C0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FAF9F7',
-  },
-  loaderStepIconComplete: {
-    borderColor: ORANGE,
-    backgroundColor: ORANGE,
-  },
-  loaderStepIconActive: {
-    borderColor: ORANGE,
-    backgroundColor: '#FFF0E5',
-  },
-  loaderActiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ORANGE },
-  loaderStepCopy: { flex: 1, gap: 2 },
-  loaderStepTitle: {
-    fontFamily: 'Archivo_500Medium',
-    fontSize: 14,
-    color: '#9A958E',
-  },
-  loaderStepTitleOn: { fontFamily: 'Archivo_600SemiBold', color: INK },
-  loaderStepDetail: {
-    fontFamily: 'Archivo_400Regular',
-    fontSize: 11,
-    lineHeight: 15,
-    color: '#8C8880',
-  },
+
 
   root: { flex: 1, backgroundColor: BG },
-  content: { flex: 1, paddingHorizontal: 20, gap: 10 },
-  contentCompact: { gap: 7 },
+  content: { flex: 1, paddingHorizontal: 20, gap: 12 },
+  contentCompact: { gap: 8 },
 
   // Top row
   topRow: {
@@ -936,119 +729,102 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     minHeight:      22,
   },
-  readyBadge: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  readyDot:   { width: 7, height: 7, borderRadius: 3.5, backgroundColor: ORANGE },
-  readyText:  { fontSize: 13, fontWeight: '700', color: INK, letterSpacing: 0.1 },
-  daysText:   { fontSize: 12, fontWeight: '700', color: DIM, letterSpacing: 0.1 },
+  readyBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  readyText:  { fontSize: 15, fontWeight: '600', color: LABEL, letterSpacing: -0.2 },
 
   // Greeting
-  intro: { gap: 1 },
-  greeting: { fontFamily: 'Archivo_600SemiBold', fontSize: 22, lineHeight: 27, color: INK, letterSpacing: -0.5 },
-  greetingSub: { fontFamily: 'Archivo_400Regular', fontSize: 13.5, lineHeight: 19, color: DIM },
-
-  // Hero
-  heroCard: {
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    borderRadius: 26,
-    backgroundColor: INK,
-  },
-  heroCardCompact: { paddingVertical: 12 },
-  heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroEyebrow: { fontFamily: 'Archivo_600SemiBold', fontSize: 9.5, letterSpacing: 1.25, color: ORANGE },
-  readyChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: '#292929',
-  },
-  readyChipDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#22C55E' },
-  readyChipText: { fontFamily: 'Archivo_600SemiBold', fontSize: 8, letterSpacing: 0.8, color: '#BDBDBD' },
-  targetRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginVertical: 5 },
-  calNumber: {
-    fontFamily:    'Archivo_600SemiBold',
-    fontSize:      60,
-    lineHeight:    66,
-    letterSpacing: -3,
-    color:         '#FFFFFF',
-    fontVariant:   ['tabular-nums'],
-  },
-  calNumberCompact: { fontSize: 52, lineHeight: 56 },
-  targetUnitBlock: { paddingBottom: 7, gap: 0 },
-  calUnit: { fontFamily: 'Archivo_600SemiBold', fontSize: 14, color: ORANGE },
-  calPerDay: { fontFamily: 'Archivo_400Regular', fontSize: 11, color: '#777777' },
-  heroPills: { flexDirection: 'row', gap: 6 },
-  heroPill: { flexShrink: 1, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: '#292929' },
-  heroPillText: { fontFamily: 'Archivo_500Medium', fontSize: 10, color: '#D7D7D7' },
-
-  // Cards container
-  cards: { flex: 1, gap: 9 },
+  intro: { gap: 4 },
+  greeting: { fontSize: 32, lineHeight: 38, fontWeight: '700', color: LABEL, letterSpacing: -0.8 },
+  greetingCompact: { fontSize: 26, lineHeight: 31 },
+  greetingSub: { fontSize: 15, lineHeight: 20, color: SECONDARY, letterSpacing: -0.2 },
 
   // Cards
-  macroCard: { padding: 15, borderRadius: 22, backgroundColor: '#EEEAE5' },
-  projectionCard: { flex: 1, minHeight: 170, padding: 15, borderRadius: 22, backgroundColor: '#FFFFFF' },
-  projectionCardCompact: { minHeight: 125 },
-  cardCompact: { paddingVertical: 11 },
+  card: {
+    padding: 16,
+    borderRadius: 22,
+    backgroundColor: CARD,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(60,60,67,0.08)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  cardCompact: { paddingVertical: 12 },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  cardLabel: { fontFamily: 'Archivo_600SemiBold', fontSize: 9.5, letterSpacing: 1.25, color: DIM },
-  cardHint: { fontFamily: 'Archivo_500Medium', fontSize: 10.5, color: '#AAA49C' },
+  cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardTitle: { fontSize: 15, fontWeight: '600', color: LABEL, letterSpacing: -0.2 },
+
+  // Hero
+  heroBody: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 14 },
+  heroBodyCompact: { marginTop: 10, gap: 14 },
+  calNumber: {
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '700',
+    letterSpacing: -1.2,
+    color: LABEL,
+    fontVariant: ['tabular-nums'],
+  },
+  calNumberCompact: { fontSize: 26, lineHeight: 31 },
+  calUnit: { fontSize: 12, fontWeight: '500', color: SECONDARY, marginTop: -1 },
+  macroList: { flex: 1 },
+  macroRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  macroRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: SEPARATOR },
+  macroIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  macroCopy: { flex: 1 },
+  macroName: { fontSize: 12, color: SECONDARY },
+  macroGrams: {
+    fontSize: 17,
+    lineHeight: 21,
+    fontWeight: '600',
+    color: LABEL,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+  },
+  macroGUnit: { fontSize: 13, fontWeight: '400', color: SECONDARY },
+
+  // Cards container
+  cards: { flex: 1, gap: 12 },
 
   // Projection
-  projectionTitle: { fontFamily: 'Archivo_600SemiBold', fontSize: 16, lineHeight: 20, color: INK, marginTop: 2 },
-  projectionBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999 },
-  projDelta: { fontFamily: 'Archivo_600SemiBold', fontSize: 9, letterSpacing: 0.7 },
+  projectionCard: { flex: 1, minHeight: 170 },
+  projectionCardCompact: { minHeight: 125 },
+  projectionTitle: {
+    marginTop: 6,
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    color: LABEL,
+  },
+  projectionTitleCompact: { fontSize: 20, lineHeight: 24, marginTop: 4 },
   chartArea: { flex: 1, minHeight: 88, marginTop: 8 },
   chartAreaCompact: { minHeight: 48 },
-  projFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 },
-  projLabel: { fontFamily: 'Archivo_500Medium', fontSize: 10, color: DIM },
+  projFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+  projLabel: { fontSize: 12, color: SECONDARY },
+  projLabelStrong: { fontSize: 12, fontWeight: '600', color: LABEL },
 
-  // Macro split
-  macroBar: {
-    flexDirection: 'row',
-    height:        6,
-    borderRadius:  3,
-    overflow:      'hidden',
-    marginTop:     10,
-    gap:           2,
-  },
-  macroGrid:   { flexDirection: 'row', marginTop: 10, gap: 4 },
-  macroDotRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 2 },
-  macroDot:    { width: 6, height: 6, borderRadius: 3 },
-  macroName:   { fontFamily: 'Archivo_500Medium', fontSize: 10, color: DIM },
-  macroGrams:  {
-    fontFamily:    'Archivo_600SemiBold',
-    fontSize:      17,
-    color:         INK,
-    letterSpacing: -0.5,
-    fontVariant:   ['tabular-nums'],
-  },
-  macroGUnit: { fontFamily: 'Archivo_500Medium', fontSize: 11, color: DIM },
-  macroMeta:  { fontFamily: 'Archivo_400Regular', fontSize: 9, color: DIM, marginTop: 1 },
-
-  // Stats row
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statCard: {
-    flex:            1,
-    minHeight:       66,
-    backgroundColor: '#EEEAE5',
-    borderRadius:    18,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap:             1,
-  },
-  statCardDark: { backgroundColor: INK },
-  statLabel: { fontFamily: 'Archivo_600SemiBold', fontSize: 8, letterSpacing: 1, color: DIM },
+  // Stats
+  statsCard: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4 },
+  stat: { flex: 1, alignItems: 'center', gap: 1 },
+  statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: SEPARATOR },
+  statLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 0.4, color: TERTIARY },
   statValue: {
-    fontFamily:    'Archivo_600SemiBold',
-    fontSize:      17,
-    letterSpacing: -0.8,
-    color:         INK,
-    fontVariant:   ['tabular-nums'],
+    fontSize: 20,
+    lineHeight: 25,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: LABEL,
+    fontVariant: ['tabular-nums'],
   },
-  statSub: { fontFamily: 'Archivo_500Medium', fontSize: 9, letterSpacing: 0.1 },
+  statSub: { fontSize: 11, color: SECONDARY },
 
   // Bottom
   bottom: { paddingHorizontal: 20 },
