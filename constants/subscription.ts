@@ -1,43 +1,17 @@
 /**
  * Subscription / hard-paywall configuration.
  *
- * See `SUBSCRIPTION_PLAN.md`. RevenueCat is the single source of truth for
- * entitlement; the client trusts `customerInfo.entitlements.active[ENTITLEMENT_ID]`.
+ * See `SUBSCRIPTION_PLAN.md` and, while RevenueCat is paused, `STOREKIT2_PLAN.md`.
+ * StoreKit 2 on the device is the source of truth for entitlement; the server
+ * learns it through `POST /api/subscriptions/verify`.
  */
 
-/**
- * The RevenueCat entitlement identifier that grants premium access.
- *
- * ⚠️ CASE- AND SPACE-SENSITIVE. This is the `lookup_key` of entitlement
- * `entl74256771c7` verbatim: capital R, **lowercase f**, one space. RevenueCat
- * looks it up as a plain object key, so `"RoundFit Pro"` — the way the brand is
- * spelled everywhere else in this codebase, and the way the RevenueCat *product*
- * names are spelled — silently returns `undefined` and reports every paying user
- * as unsubscribed. No error, no warning.
- *
- * The backend must match exactly: `roundfit-backend/src/services/revenuecat.ts`.
- * Changed from `premium` to the dashboard's existing key on 2026-08-31 (decision:
- * keep the dashboard as-is rather than rename the entitlement).
+/*
+ * RevenueCat constants (`ENTITLEMENT_ID = "Roundfit Pro"`, `USE_TEST_STORE`) were
+ * removed while RevenueCat is paused. Restore them from the `revenuecat-v1` tag;
+ * see STOREKIT2_PLAN.md §7. The entitlement key is case-sensitive: capital R,
+ * lowercase f, one space.
  */
-export const ENTITLEMENT_ID = "Roundfit Pro";
-
-/**
- * Use RevenueCat's simulated **Test Store** instead of the real App Store.
- *
- * Tied to `__DEV__` on purpose, never hand-flipped. The RevenueCat SDK refuses a
- * `test_…` key in any release build: it shows a "Wrong API Key" alert and then
- * terminates the app. TestFlight and App Review both run release builds, so
- * they must use the `appl_…` key, which transacts against the StoreKit sandbox.
- *
- * Debug builds (simulator, `expo run:ios`, dev client) get the Test Store, where
- * offerings load and purchases complete without App Store Connect.
- *
- * Release builds need the products to be fetchable from App Store Connect: an
- * active Paid Applications Agreement and subscriptions that are not in
- * `MISSING_METADATA`. "None of the products registered in the RevenueCat
- * dashboard could be fetched" almost always means one of those two.
- */
-export const USE_TEST_STORE = __DEV__;
 
 /**
  * Master switch for the whole paid tier.
@@ -59,10 +33,20 @@ export const USE_TEST_STORE = __DEV__;
  * Setting this to `false` opens every surface to everyone, which is the fastest
  * way to neutralise the paid tier without unpicking call sites.
  *
- * Requires the real `appl_…` key (`REVENUECAT_IOS_KEY`, reaching the app through
- * `app.config.js` → `extra.revenueCatIosKey`) and the hosted legal pages.
+ * Requires both subscriptions to be attached to a submitted app version (Apple
+ * does not serve a first subscription before that) and the hosted legal pages.
  */
 export const PAYWALL_ENABLED = true;
+
+/**
+ * App Store product identifiers for the two Pro plans, read directly through
+ * StoreKit 2 while RevenueCat is paused. See STOREKIT2_PLAN.md. These are the same
+ * products RevenueCat sells, so nothing moves when it comes back.
+ */
+export const PRO_PRODUCT_IDS = {
+  annual: "co.roundfit.app.pro.annual",
+  monthly: "co.roundfit.app.pro.monthly",
+} as const;
 
 /** Source key of a `paywall_viewed` / analytics event, per SUBSCRIPTION_PLAN §9. */
 export type PaywallSource = "onboarding" | "settings" | "trial_expired";

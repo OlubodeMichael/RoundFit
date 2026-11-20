@@ -1,69 +1,36 @@
 import { RoundFitPaywall, type PaywallPlan } from '@/components/paywall/RoundFitPaywall';
 import { hasActiveUserSession, useAuth } from '@/context/auth-context';
 import { useSubscription } from '@/context/subscription-context';
-import { isPurchasesConfigured } from '@/lib/purchases';
+import { annualPerMonth, savingsBadge } from '@/utils/storekit-pricing';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePostHog } from 'posthog-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import Purchases, {
-  INTRO_ELIGIBILITY_STATUS,
-  PACKAGE_TYPE,
-  type PurchasesPackage,
-} from 'react-native-purchases';
 
-function isUserCancelled(error: unknown): boolean {
-  return !!(
-    error &&
-    typeof error === 'object' &&
-    'userCancelled' in error &&
-    error.userCancelled
-  );
-}
-
-function packageForType(
-  packages: PurchasesPackage[],
-  type: PACKAGE_TYPE,
-  identifierHint: string,
-) {
-  return (
-    packages.find((pkg) => pkg.packageType === type) ??
-    packages.find((pkg) => pkg.identifier.toLowerCase().includes(identifierHint))
-  );
-}
-
+/**
+ * Prices, trial, purchase and restore all go through StoreKit 2 via
+ * `useSubscription()`. See STOREKIT2_PLAN.md §2.3.
+ */
 export default function HardPaywallScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ source?: string }>();
   const posthog = usePostHog();
   const { status: authStatus, user } = useAuth();
   const {
-    status,
-    offerings,
-    offeringsUnavailable,
-    offeringsError,
-    reloadOfferings,
+    plansStatus,
+    plans,
+    annualTrialEligible,
+    offeringsError: plansError,
+    reloadOfferings: reloadPlans,
     purchase,
     restore,
   } = useSubscription();
   const [retrying, setRetrying] = useState(false);
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [annualTrialEligible, setAnnualTrialEligible] = useState(false);
 
   const signedIn = hasActiveUserSession(authStatus, user);
   const openedFromSettings = params.source === 'settings';
-  const packages = useMemo(
-    () => offerings?.current?.availablePackages ?? [],
-    [offerings],
-  );
-  const annual = useMemo(
-    () => packageForType(packages, PACKAGE_TYPE.ANNUAL, 'annual'),
-    [packages],
-  );
-  const monthly = useMemo(
-    () => packageForType(packages, PACKAGE_TYPE.MONTHLY, 'monthly'),
-    [packages],
-  );
+  const { annual, monthly } = plans;
 
   const proceed = () => {
     if (openedFromSettings) {
@@ -76,20 +43,19 @@ export default function HardPaywallScreen() {
 
   // Report the real reason plans failed to load; release builds have no console.
   useEffect(() => {
-    if (!offeringsError) return;
+    if (!plansError) return;
     posthog.capture('paywall_offerings_failed', {
-      code: offeringsError.code,
-      message: offeringsError.message,
-      underlying: offeringsError.underlying,
-      storefront: offeringsError.storefront,
+      store: 'storekit',
+      code: plansError.code,
+      message: plansError.message,
     });
-  }, [offeringsError, posthog]);
+  }, [plansError, posthog]);
 
   const handleRetry = async () => {
     setRetrying(true);
     setMessage(null);
     try {
-      await reloadOfferings();
+      await reloadPlans();
     } finally {
       setRetrying(false);
     }
@@ -101,68 +67,43 @@ export default function HardPaywallScreen() {
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!annual || !isPurchasesConfigured()) {
-      setAnnualTrialEligible(false);
-      return;
-    }
-
-    let cancelled = false;
-    Purchases.checkTrialOrIntroductoryPriceEligibility([annual.product.identifier])
-      .then((eligibility) => {
-        if (cancelled) return;
-        setAnnualTrialEligible(
-          eligibility[annual.product.identifier]?.status ===
-            INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE,
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setAnnualTrialEligible(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [annual]);
-
-  const savings = useMemo(() => {
-    if (!annual || !monthly || monthly.product.price <= 0) return null;
-    const percent = Math.round((1 - annual.product.price / (monthly.product.price * 12)) * 100);
-    return percent > 0 ? `SAVE ${percent}%` : null;
-  }, [annual, monthly]);
+  const annualMonthlyPrice = useMemo(
+    () => (annual ? annualPerMonth(annual.price, annual.currency) : null),
+    [annual],
+  );
+  const savings = useMemo(
+    () => savingsBadge(annual?.price, monthly?.price),
+    [annual, monthly],
+  );
 
   const handlePurchase = async (plan: PaywallPlan) => {
-    const selectedPackage = plan === 'annual' ? annual : monthly;
-    if (!selectedPackage) {
+    const selectedPlan = plan === 'annual' ? annual : monthly;
+    if (!selectedPlan) {
       setMessage('That plan is temporarily unavailable.');
       return;
     }
 
     setPurchasing(true);
     setMessage(null);
-    posthog.capture('purchase_started', { plan, product_id: selectedPackage.product.identifier });
+    posthog.capture('purchase_started', { plan, product_id: selectedPlan.productId });
 
     try {
-      const entitled = await purchase(selectedPackage);
-      if (!entitled) {
-        setMessage('We could not confirm your subscription. Please try again.');
-        return;
-      }
+      const entitled = await purchase(selectedPlan);
+      // False means cancelled, or waiting on Ask to Buy approval: no error copy.
+      if (!entitled) return;
       posthog.capture('purchase_completed', {
         plan,
-        product_id: selectedPackage.product.identifier,
-        price: selectedPackage.product.price,
-        currency: selectedPackage.product.currencyCode,
+        product_id: selectedPlan.productId,
+        price: selectedPlan.price,
+        currency: selectedPlan.currency,
       });
       proceed();
     } catch (error) {
-      if (!isUserCancelled(error)) {
-        posthog.capture('purchase_failed', {
-          plan,
-          reason: error instanceof Error ? error.message : 'unknown',
-        });
-        setMessage('Purchase could not be completed. Please try again.');
-      }
+      posthog.capture('purchase_failed', {
+        plan,
+        reason: error instanceof Error ? error.message : 'unknown',
+      });
+      setMessage('Purchase could not be completed. Please try again.');
     } finally {
       setPurchasing(false);
     }
@@ -186,46 +127,32 @@ export default function HardPaywallScreen() {
     }
   };
 
-  const plansUnavailable =
-    !isPurchasesConfigured() || status === 'loading' || !annual || !monthly;
+  const plansReady = plansStatus === 'ready';
 
-  // Order matters: `offeringsUnavailable` means the fetch settled with nothing to
-  // sell, which otherwise reads as a permanent "Loading plans…". When it is set
-  // the router gate stands down, so Close genuinely leaves the paywall and the
-  // copy has to say so.
-  const errorDetail = offeringsError
-    ? ` (code ${offeringsError.code}${offeringsError.storefront ? `, store ${offeringsError.storefront}` : ''})`
-    : '';
-  const unavailableMessage = !isPurchasesConfigured()
-    ? 'Subscriptions are unavailable on this build.'
-    : retrying
-      ? 'Loading plans…'
-    : offeringsUnavailable
-      ? `Plans are unavailable right now. You can keep using the app and subscribe later.${errorDetail}`
-      : status === 'loading' || !offerings
+  const errorDetail = plansError ? ` (code ${plansError.code})` : '';
+  const unavailableMessage =
+    plansStatus === 'disabled'
+      ? 'Subscriptions are unavailable on this device.'
+      : retrying || plansStatus === 'loading'
         ? 'Loading plans…'
-        : !annual || !monthly
-          ? 'Plans are temporarily unavailable.'
+        : plansStatus === 'unavailable'
+          ? `Plans are unavailable right now. You can keep using the app and subscribe later.${errorDetail}`
           : null;
 
   return (
     <RoundFitPaywall
-      annualPrice={annual?.product.priceString ?? '—'}
-      annualMonthlyPrice={annual?.product.pricePerMonthString}
-      monthlyPrice={monthly?.product.priceString ?? '—'}
+      annualPrice={annual?.displayPrice ?? '—'}
+      annualMonthlyPrice={annualMonthlyPrice}
+      monthlyPrice={monthly?.displayPrice ?? '—'}
       annualBadge={savings ?? undefined}
       annualHasTrial={annualTrialEligible}
       purchasing={purchasing}
-      purchaseDisabled={plansUnavailable}
+      purchaseDisabled={!plansReady}
       message={message ?? unavailableMessage}
       onClose={proceed}
       onContinue={(plan) => void handlePurchase(plan)}
       onRestore={() => void handleRestore()}
-      onRetry={
-        isPurchasesConfigured() && (offeringsUnavailable || (!annual && status !== 'loading'))
-          ? () => void handleRetry()
-          : undefined
-      }
+      onRetry={plansStatus === 'unavailable' && !retrying ? () => void handleRetry() : undefined}
     />
   );
 }

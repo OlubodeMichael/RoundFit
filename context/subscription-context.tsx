@@ -1,20 +1,35 @@
 /**
- * Subscription / entitlement state — the client's view of RevenueCat.
+ * Subscription / entitlement state: the client's view of StoreKit 2.
  *
- * See `SUBSCRIPTION_PLAN.md` §5. RevenueCat is the source of truth; this provider
- * mirrors `customerInfo.entitlements.active[ENTITLEMENT_ID]` into React state and
- * exposes it to (a) `useIsPremium()` — every existing feature gate — and (b) the
- * hard-paywall router gate in `app/_layout.tsx`.
+ * Interim while RevenueCat is paused (STOREKIT2_PLAN.md §2.3). The value shape is
+ * kept close to the RevenueCat version so `useIsPremium()`, `useProAccess()` and the
+ * router gate in `app/_layout.tsx` did not change; only `offerings` / `purchase(pkg)`
+ * became `plans` / `purchase(plan)`, and only `app/paywall.tsx` uses those.
  *
- * Mount rules: INSIDE `AuthProvider` (needs the auth uid to `logIn`) and ABOVE
- * `InsightsProvider` / `BurnCoachProvider` (they consume `useIsPremium`).
+ * Where the truth lives:
+ *  - **Entitlement** comes from StoreKit on the device (`getAvailablePurchases`, the
+ *    current entitlements). It follows the Apple ID, not our user.
+ *  - **The server** learns about it through `POST /api/subscriptions/verify`, which
+ *    checks Apple's signature. Sent after every purchase / restore and on launch and
+ *    foreground while entitled, so a missed call heals itself.
  *
- * The trial is not a special path: during a 7-day free trial the entitlement is
- * active with `periodType === 'TRIAL'`, so `isPremium` is already `true`.
+ * Mount rules: INSIDE `AuthProvider` (needs the auth uid for `appAccountToken`) and
+ * ABOVE `InsightsProvider` / `BurnCoachProvider` (they consume `useIsPremium`).
+ *
+ * The trial is not a special path: during the 7-day free trial the subscription is
+ * active, so `isPremium` is already `true`; `isTrial` only changes copy.
  */
-import { configurePurchases, isPurchasesConfigured } from "@/lib/purchases";
-import { ENTITLEMENT_ID } from "@/constants/subscription";
-import { hasActiveUserSession, useAuth } from "@/context/auth-context";
+import {
+  ErrorCode,
+  finishTransaction,
+  getAvailablePurchases,
+  purchaseErrorListener,
+  purchaseUpdatedListener,
+  requestPurchase,
+  restorePurchases,
+  type Purchase,
+  type PurchaseIOS,
+} from "expo-iap";
 import React, {
   createContext,
   useCallback,
@@ -24,17 +39,24 @@ import React, {
   useState,
 } from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
-import Purchases, {
-  type CustomerInfo,
-  type PurchasesOfferings,
-  type PurchasesPackage,
-} from "react-native-purchases";
+
+import { PRO_PRODUCT_IDS } from "@/constants/subscription";
+import { hasActiveUserSession, useAuth } from "@/context/auth-context";
+import { useProPlans, type ProPlansStatus } from "@/hooks/use-pro-plans";
+import { connectStore, type ProPlan, type ProPlans } from "@/lib/storekit";
+import { apiFetch } from "@/utils/api";
+import {
+  daysUntil,
+  entitlementFromTransactions,
+  type Entitlement,
+  type EntitlementTransaction,
+} from "@/utils/storekit-entitlement";
 
 /**
- * `loading`  — configured, awaiting the first `customerInfo`.
- * `premium`  — entitlement active (paying OR trialling).
- * `locked`   — configured, no active entitlement.
- * `disabled` — SDK not configured (non-iOS, or no key yet). Never gates.
+ * `loading`  connecting, awaiting the first entitlement read.
+ * `premium`  entitlement active (paying OR trialling).
+ * `locked`   connected, no active entitlement.
+ * `disabled` StoreKit unavailable (non-iOS, or the connection failed). Never gates.
  */
 export type SubscriptionStatus = "loading" | "premium" | "locked" | "disabled";
 
@@ -47,170 +69,148 @@ export interface SubscriptionValue {
   currentPeriodEnd: string | null;
   /** Whole days left until `currentPeriodEnd` (>= 0), or null. */
   daysLeft: number | null;
-  offerings: PurchasesOfferings | null;
+  /** The two Pro plans, priced live by the App Store. */
+  plans: ProPlans;
+  plansStatus: ProPlansStatus;
+  /** This Apple Account can still take the annual plan's free trial. */
+  annualTrialEligible: boolean;
   /**
-   * True once the offerings fetch has settled and produced no sellable package.
+   * True once the plans fetch has settled and produced nothing to sell.
    *
-   * This is the "the paywall has nothing to sell" signal, and it is deliberately
-   * distinct from `status === "loading"`. `loadOfferings()` swallows its error,
-   * so a hard `getOfferings()` failure and a still-in-flight fetch both leave
-   * `offerings` null; only `ready` tells them apart.
-   *
-   * The hard paywall gate in `app/_layout.tsx` must not trap a user behind a
-   * paywall in this state: there would be no purchase to make and no way into
-   * the app. See SUBMISSION_CHECKLIST.md, "Harden the paywall against a failed
-   * offerings load".
+   * The hard paywall gate in `app/_layout.tsx` and `useProAccess` must not trap a
+   * user behind a paywall in this state: there would be no purchase to make and no
+   * way into the app.
    */
   offeringsUnavailable: boolean;
-  /**
-   * Why the last offerings fetch produced nothing, for the paywall to show and
-   * report. Null when the last fetch succeeded or has not run.
-   */
+  /** Why the last plans fetch produced nothing, for the paywall to show and report. */
   offeringsError: OfferingsError | null;
-  /** Re-fetch offerings (paywall mount, Try again, return to foreground). */
+  /** Re-fetch plans (paywall Try again). Foreground retries happen automatically. */
   reloadOfferings: () => Promise<void>;
-  /** Buy a package. Resolves true when the entitlement is active afterwards. */
-  purchase: (pkg: PurchasesPackage) => Promise<boolean>;
+  /**
+   * Buy a plan. Resolves true when the entitlement is active afterwards, false when
+   * the user cancelled. Rejects on a store error.
+   */
+  purchase: (plan: ProPlan) => Promise<boolean>;
   /** Restore prior purchases (required on the hard paywall by Apple). */
   restore: () => Promise<boolean>;
-  /** Force a fresh `customerInfo` read from RevenueCat. */
+  /** Re-read the entitlement from StoreKit. */
   refresh: () => Promise<void>;
 }
 
 export interface OfferingsError {
-  /** RevenueCat error code, e.g. "23" (CONFIGURATION_ERROR) or "PRODUCTS_EMPTY". */
   code: string;
   message: string;
-  /** Underlying StoreKit / backend message, when the SDK provides one. */
-  underlying: string | null;
-  /** App Store country of the account on this device, e.g. "USA". */
-  storefront: string | null;
 }
 
-async function currentStorefront(): Promise<string | null> {
-  try {
-    return (await Purchases.getStorefront())?.countryCode ?? null;
-  } catch {
-    return null;
-  }
+const PRO_IDS: readonly string[] = Object.values(PRO_PRODUCT_IDS);
+
+/** A purchase this provider started and is waiting on the listener to finish. */
+interface PendingPurchase {
+  productId: string;
+  resolve: (entitled: boolean) => void;
+  reject: (err: Error) => void;
 }
 
-function describeOfferingsError(err: unknown): Omit<OfferingsError, "storefront"> {
-  const e = (err ?? {}) as {
-    code?: unknown;
-    message?: unknown;
-    underlyingErrorMessage?: unknown;
-    readableErrorCode?: unknown;
-  };
+function toEntitlementTransaction(p: Purchase): EntitlementTransaction | null {
+  if (Platform.OS !== "ios") return null;
+  const ios = p as PurchaseIOS;
   return {
-    code: String(e.readableErrorCode ?? e.code ?? "UNKNOWN"),
-    message: typeof e.message === "string" ? e.message : String(err),
-    underlying: typeof e.underlyingErrorMessage === "string" ? e.underlyingErrorMessage : null,
+    productId: ios.productId,
+    transactionId: ios.transactionId ?? ios.id,
+    expirationDate: ios.expirationDateIOS ?? null,
+    revocationDate: ios.revocationDateIOS ?? null,
+    offerType: ios.offerIOS?.type ?? null,
+    offerPaymentMode: ios.offerIOS?.paymentMode ?? null,
+    signedTransaction: ios.purchaseToken ?? null,
+    originalTransactionId: ios.originalTransactionIdentifierIOS ?? null,
+    environment: ios.environmentIOS ?? null,
   };
+}
+
+function isProPurchase(p: Purchase): boolean {
+  return PRO_IDS.includes(p.productId);
+}
+
+/**
+ * Tell the backend about the entitlement so server-gated Pro routes open. Best
+ * effort: a failure here never blocks the user, the next launch/foreground retries.
+ */
+async function syncWithServer(signedTransaction: string | null): Promise<void> {
+  if (!signedTransaction) return;
+  try {
+    const res = await apiFetch("/subscriptions/verify", {
+      method: "POST",
+      body: JSON.stringify({ signedTransaction }),
+    });
+    if (!res.ok) console.warn("[subscription] server verify failed:", res.status, res.body?.error);
+  } catch (err) {
+    console.warn("[subscription] server verify failed:", err);
+  }
 }
 
 const SubscriptionContext = createContext<SubscriptionValue | null>(null);
 
-function entitlementFrom(info: CustomerInfo | null) {
-  return info?.entitlements.active[ENTITLEMENT_ID] ?? null;
-}
-
-function daysUntil(iso: string | null): number | null {
-  if (!iso) return null;
-  const ms = new Date(iso).getTime() - Date.now();
-  if (Number.isNaN(ms)) return null;
-  return Math.max(0, Math.ceil(ms / 86_400_000));
-}
-
 export function SubscriptionProvider({ children }: { children: React.ReactNode }) {
   const { status: authStatus, user } = useAuth();
+  const proPlans = useProPlans();
 
-  const [customerInfo, setCustomerInfo] = useState<CustomerInfo | null>(null);
-  const [offerings, setOfferings] = useState<PurchasesOfferings | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(
+    Platform.OS === "ios" ? null : false,
+  );
+  const [entitlement, setEntitlement] = useState<Entitlement | null>(null);
   const [ready, setReady] = useState(false);
-  const [offeringsError, setOfferingsError] = useState<OfferingsError | null>(null);
-  const configuredRef = useRef(false);
-  const offeringsRef = useRef<PurchasesOfferings | null>(null);
-  offeringsRef.current = offerings;
-  const loggedInUidRef = useRef<string | null>(null);
 
-  // Configure once on mount. No-ops on non-iOS / missing key.
-  useEffect(() => {
-    configuredRef.current = configurePurchases();
+  const pendingRef = useRef<PendingPurchase | null>(null);
+  const signedIn = hasActiveUserSession(authStatus, user);
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
+  // Last signed transaction sent to the server, so foreground syncs are not repeated.
+  const lastSyncedRef = useRef<string | null>(null);
+
+  const sync = useCallback(async (ent: Entitlement | null, force = false) => {
+    if (!ent?.signedTransaction || !signedInRef.current) return;
+    if (!force && lastSyncedRef.current === ent.signedTransaction) return;
+    lastSyncedRef.current = ent.signedTransaction;
+    await syncWithServer(ent.signedTransaction);
   }, []);
 
-  const loadOfferings = useCallback(async () => {
-    if (!isPurchasesConfigured()) return;
-    try {
-      const result = await Purchases.getOfferings();
-      setOfferings(result);
-      if ((result.current?.availablePackages?.length ?? 0) > 0) {
-        setOfferingsError(null);
-      } else {
-        setOfferingsError({
-          code: "PRODUCTS_EMPTY",
-          message: result.current
-            ? "The current offering has no packages this device can buy."
-            : "No current offering was returned.",
-          underlying: null,
-          storefront: await currentStorefront(),
-        });
-      }
-    } catch (err) {
-      // Kept in release builds on purpose: without it a TestFlight or App
-      // Review failure is invisible. The paywall shows and reports it.
-      console.warn("[subscription] getOfferings failed:", err);
-      setOfferingsError({ ...describeOfferingsError(err), storefront: await currentStorefront() });
-    }
+  /** Re-read current entitlements from StoreKit. Returns the active one, or null. */
+  const readEntitlement = useCallback(async (): Promise<Entitlement | null> => {
+    const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+    const txns = (purchases ?? [])
+      .map(toEntitlementTransaction)
+      .filter((t): t is EntitlementTransaction => t !== null);
+    const ent = entitlementFromTransactions(txns, PRO_IDS);
+    setEntitlement(ent);
+    return ent;
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!isPurchasesConfigured()) return;
+    if (!connected) return;
     try {
-      setCustomerInfo(await Purchases.getCustomerInfo());
+      const ent = await readEntitlement();
+      void sync(ent);
     } catch (err) {
-      if (__DEV__) console.warn("[subscription] getCustomerInfo failed:", err);
+      if (__DEV__) console.warn("[subscription] reading entitlements failed:", err);
     }
-  }, []);
+  }, [connected, readEntitlement, sync]);
 
-  // Live updates — flips the app to locked the instant a trial expires mid-session.
+  // Connect once, then read the entitlement.
   useEffect(() => {
-    if (!configuredRef.current) return;
-    const listener = (info: CustomerInfo) => setCustomerInfo(info);
-    Purchases.addCustomerInfoUpdateListener(listener);
-    return () => {
-      Purchases.removeCustomerInfoUpdateListener(listener);
-    };
-  }, []);
-
-  // Identity: RevenueCat app_user_id follows the signed-in user.
-  // NOTE: uses the auth uid today. SUBSCRIPTION_PLAN §12.2 requires switching to
-  // an immutable `users.billing_uid` before launch so the billing identity never
-  // moves when a profile migrates across auth providers.
-  useEffect(() => {
-    if (!configuredRef.current) {
+    if (Platform.OS !== "ios") {
       setReady(true);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        if (hasActiveUserSession(authStatus, user)) {
-          if (loggedInUidRef.current !== user.id) {
-            const { customerInfo: info } = await Purchases.logIn(user.id);
-            loggedInUidRef.current = user.id;
-            if (!cancelled) setCustomerInfo(info);
-          }
-          await loadOfferings();
-        } else if (authStatus === "unauthenticated") {
-          if (loggedInUidRef.current !== null) {
-            await Purchases.logOut();
-            loggedInUidRef.current = null;
-          }
-          if (!cancelled) setCustomerInfo(null);
-        }
+        const ok = await connectStore();
+        if (cancelled) return;
+        setConnected(ok);
+        if (ok) await readEntitlement();
       } catch (err) {
-        if (__DEV__) console.warn("[subscription] identity sync failed:", err);
+        console.warn("[subscription] StoreKit connection failed:", err);
+        if (!cancelled) setConnected(false);
       } finally {
         if (!cancelled) setReady(true);
       }
@@ -218,64 +218,156 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     return () => {
       cancelled = true;
     };
-  }, [authStatus, user, loadOfferings]);
+  }, [readEntitlement]);
 
-  // Catch expiry that happened while backgrounded.
+  // Transaction.updates. Every verified Pro transaction lands here: our own
+  // purchases, renewals, Ask to Buy approvals, refunds, offer-code redemptions and
+  // purchases made on another device. Apple requires this to run from launch, and
+  // a transaction is only finished after its entitlement has been recorded.
   useEffect(() => {
-    if (!configuredRef.current) return;
+    if (!connected) return;
+    const updated = purchaseUpdatedListener((purchase) => {
+      void (async () => {
+        if (!isProPurchase(purchase)) return;
+        const pending = pendingRef.current;
+        try {
+          if (purchase.purchaseState === "pending") {
+            // Ask to Buy / deferred: nothing is granted yet. Release the paywall; the
+            // approved transaction arrives through this listener later.
+            if (pending && pending.productId === purchase.productId) {
+              pendingRef.current = null;
+              pending.resolve(false);
+            }
+            return;
+          }
+          const ent = await readEntitlement();
+          await finishTransaction({ purchase, isConsumable: false });
+          void sync(ent, true);
+          if (pending && pending.productId === purchase.productId) {
+            pendingRef.current = null;
+            pending.resolve(!!ent);
+          }
+        } catch (err) {
+          if (pending && pending.productId === purchase.productId) {
+            pendingRef.current = null;
+            pending.reject(err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+      })();
+    });
+    const failed = purchaseErrorListener((error) => {
+      const pending = pendingRef.current;
+      if (!pending) return;
+      if (error.productId && error.productId !== pending.productId) return;
+      pendingRef.current = null;
+      if (error.code === ErrorCode.UserCancelled) pending.resolve(false);
+      else pending.reject(Object.assign(new Error(error.message), { code: error.code }));
+    });
+    return () => {
+      updated.remove();
+      failed.remove();
+    };
+  }, [connected, readEntitlement, sync]);
+
+  // A new sign-in sends the current entitlement to the server for that account.
+  useEffect(() => {
+    if (!signedIn) {
+      lastSyncedRef.current = null;
+      return;
+    }
+    void sync(entitlement);
+  }, [signedIn, user?.id, entitlement, sync]);
+
+  // Catch expiry, refunds and renewals that happened while backgrounded.
+  useEffect(() => {
+    if (!connected) return;
     const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
-      if (next !== "active") return;
-      void refresh();
-      // A fetch that failed earlier (store outage, agreement not yet active,
-      // no network) is never retried otherwise, so retry it here.
-      if (!offeringsRef.current?.current?.availablePackages?.length) void loadOfferings();
+      if (next === "active") void refresh();
     });
     return () => sub.remove();
-  }, [refresh, loadOfferings]);
+  }, [connected, refresh]);
+
+  // StoreKit drops an expired entitlement only when asked; re-check at the moment
+  // the current one ends so a trial expiring mid-session locks without a relaunch.
+  useEffect(() => {
+    if (!entitlement) return;
+    const ms = entitlement.expiresAt - Date.now();
+    if (ms <= 0 || ms > 2 ** 31 - 1) return;
+    const timer = setTimeout(() => void refresh(), ms + 1000);
+    return () => clearTimeout(timer);
+  }, [entitlement, refresh]);
 
   const purchase = useCallback(
-    async (pkg: PurchasesPackage): Promise<boolean> => {
-      const { customerInfo: info } = await Purchases.purchasePackage(pkg);
-      setCustomerInfo(info);
-      return !!entitlementFrom(info);
+    async (plan: ProPlan): Promise<boolean> => {
+      if (!connected) throw new Error("The App Store is not available right now.");
+      if (pendingRef.current) throw new Error("A purchase is already in progress.");
+
+      const result = new Promise<boolean>((resolve, reject) => {
+        pendingRef.current = { productId: plan.productId, resolve, reject };
+      });
+
+      try {
+        await requestPurchase({
+          type: "subs",
+          request: {
+            apple: {
+              sku: plan.productId,
+              // Ties the transaction to this account on Apple's side and lets the
+              // server check that the caller owns it. Must be a UUID: the profile id
+              // is one. Null on the onboarding paywall, which comes before sign-up;
+              // the server then binds the purchase to the first account that sends
+              // it. SUBSCRIPTION_PLAN §12.2 (billing_uid) is still open.
+              appAccountToken: signedInRef.current ? user?.id ?? null : null,
+            },
+          },
+        });
+      } catch (err) {
+        // A synchronous store rejection: the listener will not fire for it, so the
+        // pending promise is dropped (never settled, so no unhandled rejection).
+        pendingRef.current = null;
+        const code = (err as { code?: unknown })?.code;
+        if (code === ErrorCode.UserCancelled) return false;
+        throw err;
+      }
+
+      return result;
     },
-    [],
+    [connected, user?.id],
   );
 
   const restore = useCallback(async (): Promise<boolean> => {
-    const info = await Purchases.restorePurchases();
-    setCustomerInfo(info);
-    return !!entitlementFrom(info);
-  }, []);
-
-  const entitlement = entitlementFrom(customerInfo);
-  const configured = configuredRef.current || isPurchasesConfigured();
+    if (!connected) throw new Error("The App Store is not available right now.");
+    await restorePurchases();
+    const ent = await readEntitlement();
+    await sync(ent, true);
+    return !!ent;
+  }, [connected, readEntitlement, sync]);
 
   let status: SubscriptionStatus;
-  if (!configured || Platform.OS !== "ios") status = "disabled";
-  else if (!ready) status = "loading";
+  if (Platform.OS !== "ios" || connected === false) status = "disabled";
+  else if (!ready || connected === null) status = "loading";
   else if (entitlement) status = "premium";
   else status = "locked";
 
-  const currentPeriodEnd = entitlement?.expirationDate ?? null;
+  const currentPeriodEnd = entitlement ? new Date(entitlement.expiresAt).toISOString() : null;
 
-  // `status` is "loading" until `ready`, so reaching here with no packages means
-  // the fetch settled empty rather than being mid-flight.
   const offeringsUnavailable =
     status !== "disabled" &&
     status !== "loading" &&
-    (offerings?.current?.availablePackages?.length ?? 0) === 0;
+    (proPlans.status === "unavailable" || proPlans.status === "disabled");
 
   const value: SubscriptionValue = {
     status,
     isPremium: status === "premium",
-    isTrial: entitlement?.periodType === "TRIAL",
+    isTrial: entitlement?.isTrial ?? false,
     currentPeriodEnd,
-    daysLeft: daysUntil(currentPeriodEnd),
-    offerings,
+    daysLeft: daysUntil(entitlement?.expiresAt ?? null),
+    plans: proPlans.plans,
+    plansStatus: proPlans.status,
+    annualTrialEligible: proPlans.annualTrialEligible,
     offeringsUnavailable,
-    offeringsError,
-    reloadOfferings: loadOfferings,
+    offeringsError: proPlans.error,
+    reloadOfferings: proPlans.reload,
     purchase,
     restore,
     refresh,

@@ -11,7 +11,10 @@ module.exports = {
     // Bare workflow cannot resolve `{ policy: "appVersion" }`. Keep this string
     // equal to `version` so OTA updates only reach matching binaries. Bump both
     // together whenever native code or a native dependency changes.
-    runtimeVersion: "1.0.0",
+    // "-storekit2": RevenueCat's native SDK was swapped for expo-iap in build 25, so
+    // an OTA built against the old runtime must never reach this binary. Keep it
+    // distinct from earlier builds even though `version` is still 1.0.0.
+    runtimeVersion: "1.0.0-storekit2",
     updates: {
       url: "https://u.expo.dev/ff296c21-4562-4829-8c02-65d0c9bbe22f",
     },
@@ -19,7 +22,7 @@ module.exports = {
       // Bump with `npm run version:bump` — it syncs the watch app, watch
       // widget and Live Activity extension too, which App Store Connect
       // requires to carry identical versions to the host app.
-      buildNumber: "24",
+      buildNumber: "25",
       supportsTablet: false,
       infoPlist: {
         NSHealthShareUsageDescription:
@@ -112,6 +115,8 @@ module.exports = {
         },
       ],
       "./plugins/withWorkoutLiveActivity",
+      // StoreKit 2 (interim, RevenueCat paused). See STOREKIT2_PLAN.md.
+      "expo-iap",
     ],
     experiments: {
       typedRoutes: true,
@@ -128,8 +133,8 @@ module.exports = {
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
       apiUrl: process.env.API_URL,
       apiKey: process.env.API_KEY,
-      revenueCatIosKey: process.env.REVENUECAT_IOS_KEY,
-      revenueCatTestStoreKey: process.env.REVENUECAT_TEST_STORE_KEY,
+      // RevenueCat keys removed while it is paused (STOREKIT2_PLAN.md). The EAS env
+      // vars REVENUECAT_IOS_KEY / REVENUECAT_TEST_STORE_KEY are left in place, unused.
     },
   },
 };

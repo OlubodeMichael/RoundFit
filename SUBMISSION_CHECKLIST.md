@@ -8,6 +8,18 @@ Legend: 🔴 rejection · 🟠 fails before review · 🟡 verify · ⚪ not a b
 
 ---
 
+> **2026-11-19: RevenueCat is paused for this submission (build 25).** The app
+> sells through StoreKit 2 directly (`expo-iap`); see `STOREKIT2_PLAN.md`, which is
+> the live tracker for monetization until RevenueCat returns. For this submission:
+>
+> - **Not applicable:** publish the RevenueCat paywall draft, RevenueCat paywall
+>   personalisation, `RevenueCatUI.Paywall` hardening, the Test Store / `appl_` SDK
+>   key, rotating the RevenueCat secret key. The paywall is our own
+>   `RoundFitPaywall`, priced by StoreKit.
+> - **Done:** Paid Applications Agreement, duplicate `monthly` deleted.
+> - **Still applies:** attach both IAPs to the version before submitting, the 3.1.2
+>   paywall checks (now in our code), and the end-to-end sandbox purchase test.
+
 ## 🔴 Monetization
 
 - [ ] **Submit both IAPs with the binary — nothing works until this happens.**

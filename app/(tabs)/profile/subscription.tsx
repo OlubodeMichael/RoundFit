@@ -1,3 +1,4 @@
+import { showManageSubscriptionsIOS } from 'expo-iap';
 import { useRouter } from 'expo-router';
 import { Receipt, Star } from 'lucide-react-native';
 import { Linking, Platform } from 'react-native';
@@ -17,6 +18,22 @@ const MANAGE_SUBSCRIPTION_URL = Platform.select({
   default: 'https://apps.apple.com/account/subscriptions',
 });
 
+/**
+ * Apple's own manage-subscriptions sheet, in-app. Falls back to the account page
+ * when the sheet cannot open (no App Store account, older OS, non-iOS).
+ */
+async function openManageSubscriptions(): Promise<void> {
+  if (Platform.OS === 'ios') {
+    try {
+      await showManageSubscriptionsIOS();
+      return;
+    } catch {
+      // Fall through to the URL.
+    }
+  }
+  await Linking.openURL(MANAGE_SUBSCRIPTION_URL);
+}
+
 export default function SubscriptionScreen() {
   const P = useSettingsPalette();
   const router = useRouter();
@@ -33,7 +50,7 @@ export default function SubscriptionScreen() {
           color="#FBBF24"
           label="Manage Subscription"
           P={P}
-          onPress={() => Linking.openURL(MANAGE_SUBSCRIPTION_URL)}
+          onPress={() => void openManageSubscriptions()}
         />
         {!isPro && (
           <>

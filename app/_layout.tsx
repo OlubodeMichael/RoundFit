@@ -48,7 +48,6 @@ import {
   consumeSignupPaywall,
   isAwaitingSignupPaywall,
 } from "@/utils/post-signup-paywall";
-import { configurePurchases } from "@/lib/purchases";
 import { BurnCoachProvider } from "@/context/burn-coach-context";
 import { CheckinProvider } from "@/context/checkin-context";
 import { CycleProvider } from "@/context/cycle-context";
@@ -280,9 +279,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     setupNotificationChannel();
-    // Configure RevenueCat once, before the provider tree needs it. No-ops on
-    // non-iOS or when EXPO_PUBLIC_REVENUECAT_IOS_KEY is unset.
-    configurePurchases();
+    // StoreKit connects inside SubscriptionProvider (lib/storekit.ts), so there is
+    // nothing to configure here while RevenueCat is paused. STOREKIT2_PLAN.md §2.5.
   }, []);
 
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: '#FAFAF8' }} />;
