@@ -2,7 +2,7 @@
 
 **Goal:** get through App Review by selling the two existing subscriptions straight through StoreKit 2, with no RevenueCat in the binary. Bring RevenueCat back after approval without moving the paywall, the Pro gates or the product IDs.
 
-**App:** branch `storekit2-interim`, changes **uncommitted**. RevenueCat snapshot tag: `revenuecat-v1`.
+**App:** committed `9bec0e9`, merged into `main` (not pushed yet). RevenueCat snapshot tag: `revenuecat-v1`.
 
 **Backend:** StoreKit work committed as `cc7faba` and pushed to `origin/main`. Railway deploy not yet confirmed.
 
@@ -14,7 +14,7 @@
 
 | Area | Status |
 |---|---|
-| Frontend code | ✅ Done, tested, runs in the simulator. Not committed. |
+| Frontend code | ✅ Done, tested, runs in the simulator. Committed `9bec0e9`, merged into `main`. |
 | Prices in simulator | ✅ Confirmed (Xcode ⌘R with `RoundFit.storekit`) |
 | Backend code | ✅ Committed `cc7faba`, pushed |
 | Supabase migration | ✅ Applied |
@@ -85,8 +85,8 @@
 
 ## 2. Frontend (to do)
 
-- [ ] **Commit the app changes** on `storekit2-interim` (native bump goes in the same commit as the dependency change). No Claude attribution.
-- [ ] Merge `storekit2-interim` into `main` when ready to build for submission
+- [x] Committed as `9bec0e9` on `storekit2-interim` (26 files, one commit with the native bump) and fast-forwarded into `main` 2026-11-19. No Claude attribution.
+- [ ] Push `main` to `origin` (not pushed yet)
 
 ---
 

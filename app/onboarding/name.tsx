@@ -9,6 +9,9 @@ import { OnboardingQuestion } from '@/components/onboarding/onboarding-question'
 import { useOnboardingDraft } from '@/components/onboarding/onboarding-draft';
 import { WhyWeAsk } from '@/components/onboarding/why-we-ask';
 
+/** 36pt × 1.2 ≈ 43pt at most: still large, always fits the 76pt input. */
+const NAME_MAX_FONT_SCALE = 1.2;
+
 export default function NameScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ age: string; sex: string; height: string; weight: string; goal: string; activity: string; unit: string }>();
@@ -74,6 +77,8 @@ export default function NameScreen() {
                 onChangeText={(value) => updateDraft({ name: value })}
                 placeholder="Your first name"
                 placeholderTextColor={placeholderColor}
+                // Already display-sized; cap Dynamic Type so it stays inside the box.
+                maxFontSizeMultiplier={NAME_MAX_FONT_SCALE}
                 autoCapitalize="words"
                 returnKeyType="done"
                 onFocus={() => setFocus(true)}
@@ -115,10 +120,13 @@ const s = StyleSheet.create({
 
   inputWrap:      { marginTop: 36, gap: 0 },
   // Explicit height: without it iOS sizes a single-line input from the font's
-  // ascent only and clips the bottom of large text and its placeholder.
+  // ascent only and clips the bottom of large text and its placeholder. The
+  // height must also fit the font at its largest allowed scale
+  // (NAME_MAX_FONT_SCALE): at 60pt, a larger iOS Text Size grew the 36pt font
+  // past the box and clipped the top of the text on device.
   input:          {
     fontSize: 36, fontWeight: '700', letterSpacing: -0.8,
-    height: 60, paddingVertical: 0, paddingHorizontal: 0,
+    height: 76, paddingVertical: 0, paddingHorizontal: 0,
     textAlignVertical: 'center', includeFontPadding: false,
   },
   underlineTrack: { height: 1.5, overflow: 'hidden' },

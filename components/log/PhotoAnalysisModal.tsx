@@ -1,13 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal, View, Text, TouchableOpacity,
-  StyleSheet, Animated, Dimensions, Easing,
-  KeyboardAvoidingView, Platform, ScrollView,
+  Animated,
+  Easing,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  Info,
+  Pencil,
+  ScanSearch,
+  Sparkles,
+  TriangleAlert,
+  X,
+} from 'lucide-react-native';
+
 import { useFood } from '@/hooks/use-food';
 import type { PhotoPreview } from '@/context/food-context';
 import { ZeroCaloriesError } from '@/context/food-context';
@@ -16,22 +36,25 @@ import {
   type MealLabel,
   type ManualMealInput,
 } from '@/components/log/ManualMealInputModal';
-import { MealLabelPicker, guessMealLabel } from '@/components/log/MealLabelPicker';
-import { useTheme } from '@/hooks/use-theme';
+import { MEAL_OPTIONS, guessMealLabel } from '@/components/log/MealLabelPicker';
+import { usePalette, type Palette } from '@/lib/log-theme';
 import { useToast } from '@/components/ui/Toast';
 
-const { width: SW, height: SH } = Dimensions.get('window');
-const IMAGE_H = Math.round(SH * 0.40);
-
-const O   = '#F97316';
-const O10 = 'rgba(249,115,22,0.10)';
-const O20 = 'rgba(249,115,22,0.20)';
-
-const C_PROTEIN = '#22C55E';
-const C_FAT     = '#A855F7';
-const C_CARBS   = '#EAB308';
+/**
+ * Photo → AI nutrition estimate → review → log.
+ *
+ * Full-screen: the photo is the hero, a solid sheet carries the state. Only data
+ * the AI actually returns is shown (name, calories, macros); there is no invented
+ * confidence score or portion weight, and the result is labelled as an estimate
+ * the user can edit.
+ */
 
 type Status = 'analyzing' | 'review' | 'error' | 'retry';
+
+const SHEET_RADIUS = 28;
+const SHEET_OVERLAP = 28;
+
+const ANALYZE_STEPS = ['Identifying the food', 'Estimating the portion', 'Calculating nutrition'];
 
 function formatTime(): string {
   const now = new Date();
@@ -40,10 +63,6 @@ function formatTime(): string {
   const ampm = h >= 12 ? 'PM' : 'AM';
   h = h % 12 || 12;
   return `${h}:${m} ${ampm}`;
-}
-
-function estimateWeight(cals: number): number {
-  return Math.round(cals * 0.65);
 }
 
 function splitFoodName(name: string): { main: string; sub: string | null } {
@@ -63,146 +82,256 @@ interface Props {
   onRetry?:    () => void;
 }
 
-function usePalette(isDark: boolean) {
-  return {
-    bg:          isDark ? '#111111'                   : '#F5F5F7',
-    card:        isDark ? '#1A1A1A'                   : '#FFFFFF',
-    surface:     isDark ? 'rgba(255,255,255,0.06)'    : 'rgba(0,0,0,0.04)',
-    text:        isDark ? '#FFFFFF'                   : '#111111',
-    textMid:     isDark ? 'rgba(255,255,255,0.50)'    : '#666666',
-    textFaint:   isDark ? 'rgba(255,255,255,0.30)'    : '#999999',
-    divider:     isDark ? 'rgba(255,255,255,0.07)'    : '#EBEBEB',
-    handle:      isDark ? 'rgba(255,255,255,0.18)'    : 'rgba(0,0,0,0.12)',
-    pillActive:  isDark ? '#2C2C2E'                   : '#1C1C1E',
-    energyBg:    isDark ? 'rgba(255,255,255,0.04)'    : '#F7F7F8',
-    discardBg:   isDark ? 'rgba(255,255,255,0.07)'    : '#F0F0F2',
-    discardText: isDark ? 'rgba(255,255,255,0.55)'    : '#555555',
-    badgeBg:     isDark ? 'rgba(255,255,255,0.07)'    : 'rgba(0,0,0,0.05)',
-    badgeText:   isDark ? 'rgba(255,255,255,0.45)'    : '#888888',
-    penBg:       isDark ? 'rgba(255,255,255,0.07)'    : 'rgba(0,0,0,0.05)',
-    penIcon:     isDark ? 'rgba(255,255,255,0.50)'    : '#888888',
-    inputBorder: isDark ? 'rgba(255,255,255,0.10)'    : '#DDDDDD',
-    shadow:      isDark ? '#000000'                   : '#AAAAAA',
-  };
-}
+// ── Photo overlays ───────────────────────────────────────────────────────────
 
-// ── Scan overlay ──────────────────────────────────────────────────────────────
-
-const BRACKET_THCK = 2.5;
-const BRACKET_LEN  = 28;
-
-function ScanOverlay() {
-  const translateY = useRef(new Animated.Value(0)).current;
-  const LINE_H = 48;
+/** Rounded viewfinder corners and a soft sweeping band while the AI works. */
+function ScanFrame({ height, color }: { height: number; color: string }) {
+  const sweep = useRef(new Animated.Value(0)).current;
+  const BAND = 90;
 
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(translateY, { toValue: IMAGE_H - LINE_H, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(translateY, { toValue: 0,                duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 1, duration: 1600, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 0, duration: 1600, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sweep]);
+
+  const inset = 28;
+  const frameH = height - inset * 2 - SHEET_OVERLAP;
+  const translateY = sweep.interpolate({ inputRange: [0, 1], outputRange: [-BAND / 2, frameH - BAND / 2] });
 
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 24, right: 24, bottom: 0 }}>
-      <View style={[cb.h, { top: 0,    left: 0  }]} />
-      <View style={[cb.v, { top: 0,    left: 0  }]} />
-      <View style={[cb.h, { top: 0,    right: 0 }]} />
-      <View style={[cb.v, { top: 0,    right: 0 }]} />
-      <View style={[cb.h, { bottom: 0, left: 0  }]} />
-      <View style={[cb.v, { bottom: 0, left: 0  }]} />
-      <View style={[cb.h, { bottom: 0, right: 0 }]} />
-      <View style={[cb.v, { bottom: 0, right: 0 }]} />
-      <Animated.View style={{ position: 'absolute', left: 0, right: 0, height: LINE_H, transform: [{ translateY }] }}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(249,115,22,0.04)' }} />
-        <View style={{ flex: 0.7, backgroundColor: 'rgba(249,115,22,0.12)' }} />
-        <View style={{ flex: 0.4, backgroundColor: 'rgba(249,115,22,0.28)' }} />
-        <View style={{ height: 2.5, backgroundColor: O, shadowColor: O, shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } }} />
-        <View style={{ flex: 0.4, backgroundColor: 'rgba(249,115,22,0.28)' }} />
-        <View style={{ flex: 0.7, backgroundColor: 'rgba(249,115,22,0.12)' }} />
-        <View style={{ flex: 1, backgroundColor: 'rgba(249,115,22,0.04)' }} />
-      </Animated.View>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { padding: inset, paddingBottom: inset + SHEET_OVERLAP }]}>
+      <View style={{ flex: 1 }}>
+        <View style={[sf.corner, sf.tl, { borderColor: color }]} />
+        <View style={[sf.corner, sf.tr, { borderColor: color }]} />
+        <View style={[sf.corner, sf.bl, { borderColor: color }]} />
+        <View style={[sf.corner, sf.br, { borderColor: color }]} />
+        <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderRadius: 18 }]}>
+          <Animated.View style={{ height: BAND, transform: [{ translateY }] }}>
+            <LinearGradient
+              colors={['transparent', `${color}55`, 'transparent']}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={{ position: 'absolute', top: BAND / 2 - 1, left: 12, right: 12, height: 2, borderRadius: 1, backgroundColor: color, opacity: 0.9 }} />
+          </Animated.View>
+        </View>
+      </View>
     </View>
   );
 }
 
-const cb = StyleSheet.create({
-  h: { position: 'absolute', height: BRACKET_THCK, width: BRACKET_LEN, backgroundColor: O },
-  v: { position: 'absolute', width: BRACKET_THCK,  height: BRACKET_LEN, backgroundColor: O },
+const CORNER = 30;
+const sf = StyleSheet.create({
+  corner: { position: 'absolute', width: CORNER, height: CORNER, borderWidth: 3 },
+  tl: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 18 },
+  tr: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 18 },
+  bl: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 18 },
+  br: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 18 },
 });
 
-// ── Pulse dot ─────────────────────────────────────────────────────────────────
+// ── Analyzing panel ──────────────────────────────────────────────────────────
 
-function PulseDot() {
-  const scale   = useRef(new Animated.Value(1)).current;
-  const opacity = useRef(new Animated.Value(1)).current;
+function Skeleton({ style, P }: { style: object; P: Palette }) {
+  const pulse = useRef(new Animated.Value(0.45)).current;
   useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.parallel([
-        Animated.timing(scale,   { toValue: 1.6, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0,   duration: 700, useNativeDriver: true }),
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 750, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, useNativeDriver: true }),
       ]),
-      Animated.parallel([
-        Animated.timing(scale,   { toValue: 1, duration: 0, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 1, duration: 0, useNativeDriver: true }),
-      ]),
-      Animated.delay(300),
-    ]));
+    );
     loop.start();
     return () => loop.stop();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pulse]);
+  return <Animated.View style={[{ backgroundColor: P.sunken, borderRadius: 12, opacity: pulse }, style]} />;
+}
+
+function AnalyzingPanel({ P }: { P: Palette }) {
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    // Purely visual pacing; the last step stays active until the result arrives.
+    const id = setInterval(() => setActive((i) => Math.min(i + 1, ANALYZE_STEPS.length - 1)), 1400);
+    return () => clearInterval(id);
+  }, []);
+
   return (
-    <View style={{ width: 10, height: 10, alignItems: 'center', justifyContent: 'center' }}>
-      <Animated.View style={{ position: 'absolute', width: 10, height: 10, borderRadius: 5, backgroundColor: O, transform: [{ scale }], opacity }} />
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: O }} />
+    <View style={s.analyzing}>
+      <View style={s.analyzingHead}>
+        <View style={[s.analyzingIcon, { backgroundColor: P.caloriesSoft }]}>
+          <ScanSearch size={20} color={P.calories} strokeWidth={2.2} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.stateTitle, { color: P.text }]}>Analyzing your meal</Text>
+          <Text style={[s.stateBody, { color: P.textFaint }]}>This takes a few seconds</Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 12, marginTop: 22 }}>
+        {ANALYZE_STEPS.map((label, i) => {
+          const done = i < active;
+          const current = i === active;
+          return (
+            <View key={label} style={s.stepRow}>
+              <View
+                style={[
+                  s.stepDot,
+                  done && { backgroundColor: P.calories, borderColor: P.calories },
+                  current && { borderColor: P.calories },
+                  !done && !current && { borderColor: P.cardEdge },
+                ]}
+              >
+                {done && <Check size={11} color="#FFF" strokeWidth={3.2} />}
+                {current && <View style={[s.stepDotInner, { backgroundColor: P.calories }]} />}
+              </View>
+              <Text style={[s.stepLabel, { color: done || current ? P.text : P.textFaint, fontWeight: current ? '700' : '500' }]}>
+                {label}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={{ marginTop: 28, gap: 12 }}>
+        <Skeleton P={P} style={{ height: 92 }} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Skeleton P={P} style={{ flex: 1, height: 74 }} />
+          <Skeleton P={P} style={{ flex: 1, height: 74 }} />
+          <Skeleton P={P} style={{ flex: 1, height: 74 }} />
+        </View>
+      </View>
     </View>
   );
 }
 
-// ── MacroBar ──────────────────────────────────────────────────────────────────
+// ── Review pieces ────────────────────────────────────────────────────────────
 
-function MacroBar({ proteinG, fatG, carbsG }: { proteinG: number; fatG: number; carbsG: number }) {
-  const pKcal = proteinG * 4;
-  const fKcal = fatG * 9;
-  const cKcal = carbsG * 4;
-  const total = pKcal + fKcal + cKcal || 1;
+/** Share of the daily calorie budget as a ring. */
+function BudgetRing({ pct, P }: { pct: number; P: Palette }) {
+  const size = 64;
+  const stroke = 7;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const shown = Math.max(0, Math.min(pct, 100));
   return (
-    <View style={{ flexDirection: 'row', height: 5, borderRadius: 99, overflow: 'hidden', gap: 2, marginTop: 14, marginBottom: 16 }}>
-      <View style={{ flex: pKcal / total, backgroundColor: C_PROTEIN, borderRadius: 99 }} />
-      <View style={{ flex: fKcal / total, backgroundColor: C_FAT,     borderRadius: 99 }} />
-      <View style={{ flex: cKcal / total, backgroundColor: C_CARBS,   borderRadius: 99 }} />
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={P.caloriesTrack} strokeWidth={stroke} fill="none" />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={P.calories}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${c} ${c}`}
+          strokeDashoffset={c * (1 - shown / 100)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      <Text style={[s.ringPct, { color: P.text }]}>{pct}%</Text>
     </View>
   );
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
+function MacroTile({
+  label,
+  grams,
+  kcal,
+  share,
+  color,
+  soft,
+  P,
+}: {
+  label: string;
+  grams: number;
+  kcal: number;
+  share: number;
+  color: string;
+  soft: string;
+  P: Palette;
+}) {
+  return (
+    <View style={[s.macroTile, { backgroundColor: P.sunken, borderColor: P.cardEdge }]}>
+      <Text style={[s.macroLabel, { color: P.textFaint }]}>{label}</Text>
+      <Text style={[s.macroGrams, { color: P.text }]}>
+        {grams}
+        <Text style={[s.macroUnit, { color: P.textFaint }]}> g</Text>
+      </Text>
+      <View style={[s.macroTrack, { backgroundColor: soft }]}>
+        <View style={[s.macroFill, { backgroundColor: color, width: `${Math.round(share * 100)}%` }]} />
+      </View>
+      <Text style={[s.macroKcal, { color: P.textFaint }]}>{kcal} kcal</Text>
+    </View>
+  );
+}
+
+function MealChips({ value, onChange, P }: { value: MealLabel; onChange: (v: MealLabel) => void; P: Palette }) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={s.chipsScroll}
+      contentContainerStyle={s.chipsContent}
+    >
+      {MEAL_OPTIONS.map((m) => {
+        const active = m.id === value;
+        return (
+          <Pressable
+            key={m.id}
+            onPress={() => onChange(m.id)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            style={({ pressed }) => [
+              s.chip,
+              {
+                backgroundColor: active ? P.text : P.sunken,
+                borderColor: active ? P.text : P.cardEdge,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name={m.icon} size={14} color={active ? P.card : P.textDim} />
+            <Text style={[s.chipText, { color: active ? P.card : P.text }]}>{m.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+// ── Main component ───────────────────────────────────────────────────────────
 
 export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, onRetry }: Props) {
-  const insets                        = useSafeAreaInsets();
-  const { isDark }                    = useTheme();
-  const P                             = usePalette(isDark);
+  const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
+  const P = usePalette();
   const { previewPhoto, addMeal, uploadMealPhoto, mealGoal } = useFood();
-  const toast                         = useToast();
+  const toast = useToast();
 
-  const [status,        setStatus]        = useState<Status>('analyzing');
-  const [dots,          setDots]          = useState('');
-  const [isSaving,      setIsSaving]      = useState(false);
-  const [editVisible,   setEditVisible]   = useState(false);
-  const [microExpanded, setMicroExpanded] = useState(false);
-  const [logTime,       setLogTime]       = useState('');
+  const imageH = Math.round(screenH * 0.42);
+
+  const [status, setStatus] = useState<Status>('analyzing');
+  const [isSaving, setIsSaving] = useState(false);
+  const [editVisible, setEditVisible] = useState(false);
+  const [logTime, setLogTime] = useState('');
   // Public URL of the uploaded photo, set in the background while the AI
-  // analyses, so it's ready by the time the user taps "Add to log".
+  // analyses, so it's ready by the time the user taps "Add".
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
 
-  const [editName,    setEditName]    = useState('');
-  const [editMeal,    setEditMeal]    = useState<MealLabel>(guessMealLabel());
-  const [editCals,    setEditCals]    = useState('');
+  const [editName, setEditName] = useState('');
+  const [editMeal, setEditMeal] = useState<MealLabel>(guessMealLabel());
+  const [editCals, setEditCals] = useState('');
   const [editProtein, setEditProtein] = useState('');
-  const [editCarbs,   setEditCarbs]   = useState('');
-  const [editFat,     setEditFat]     = useState('');
+  const [editCarbs, setEditCarbs] = useState('');
+  const [editFat, setEditFat] = useState('');
+
+  const reveal = useRef(new Animated.Value(0)).current;
 
   const populate = (p: PhotoPreview) => {
     setEditName(p.name);
@@ -217,17 +346,16 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
   useEffect(() => {
     if (!visible) {
       setStatus('analyzing');
-      setDots('');
       setIsSaving(false);
       setEditVisible(false);
-      setMicroExpanded(false);
       setUploadedImageUrl(null);
+      reveal.setValue(0);
       return;
     }
     let cancelled = false;
 
     // Upload the photo in the background (resized + EXIF-stripped) so its URL is
-    // ready when the user logs. Failure is non-fatal — the meal still logs.
+    // ready when the user logs. Failure is non-fatal; the meal still logs.
     (async () => {
       try {
         const resized = await manipulateAsync(
@@ -239,7 +367,7 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
         const url = await uploadMealPhoto(resized.base64);
         if (!cancelled && url) setUploadedImageUrl(url);
       } catch {
-        // ignore — logging proceeds without a photo
+        // ignore: logging proceeds without a photo
       }
     })();
 
@@ -258,11 +386,12 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
     return () => { cancelled = true; };
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Fade/slide the result in when it arrives.
   useEffect(() => {
-    if (status !== 'analyzing') return;
-    const id = setInterval(() => setDots((d) => (d.length >= 3 ? '' : d + '.')), 420);
-    return () => clearInterval(id);
-  }, [status]);
+    if (status === 'analyzing') return;
+    reveal.setValue(0);
+    Animated.timing(reveal, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [status, reveal]);
 
   const handleAddToLog = async () => {
     setIsSaving(true);
@@ -284,8 +413,8 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
   };
 
   // Edits made in the shared ManualMealInputModal flow back into the review
-  // screen's state. Meal type stays controlled by the review tabs (the edit
-  // modal is opened with a fixed `presetLabel`), so we keep `editMeal` as-is.
+  // state. Meal type stays controlled by the chips here (the edit modal is opened
+  // with a fixed `presetLabel`), so `editMeal` is kept as-is.
   const applyEdits = (entry: ManualMealInput) => {
     setEditName(entry.name);
     setEditCals(String(entry.calories));
@@ -294,14 +423,22 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
     setEditFat(entry.fat       != null ? String(entry.fat)     : '');
   };
 
-  const cals      = parseInt(editCals,    10) || 0;
-  const protein   = parseInt(editProtein, 10) || 0;
-  const fat       = parseInt(editFat,     10) || 0;
-  const carbs     = parseInt(editCarbs,   10) || 0;
+  const retake = () => { onClose(); onRetry?.(); };
+
+  const cals    = parseInt(editCals,    10) || 0;
+  const protein = parseInt(editProtein, 10) || 0;
+  const fat     = parseInt(editFat,     10) || 0;
+  const carbs   = parseInt(editCarbs,   10) || 0;
   const hasMacros = protein > 0 || fat > 0 || carbs > 0;
+  const macroKcal = protein * 4 + fat * 9 + carbs * 4 || 1;
   const dailyPct  = mealGoal > 0 ? Math.round((cals / mealGoal) * 100) : 0;
-  const estWeight = estimateWeight(cals);
   const { main: foodMain, sub: foodSub } = splitFoodName(editName || 'Meal');
+  const mealName = MEAL_OPTIONS.find((m) => m.id === editMeal)?.label ?? 'log';
+
+  const revealStyle = {
+    opacity: reveal,
+    transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+  };
 
   return (
     <Modal
@@ -310,348 +447,338 @@ export function PhotoAnalysisModal({ visible, imageUri, base64Image, onClose, on
       animationType="slide"
       onRequestClose={status !== 'analyzing' ? onClose : undefined}
     >
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={[s.root, { backgroundColor: '#000' }]}>
+      <View style={[s.root, { backgroundColor: P.card }]}>
+        {/* ── Photo hero ── */}
+        <View style={{ height: imageH, backgroundColor: '#000' }}>
+          <Image source={imageUri} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
+          <LinearGradient
+            colors={['rgba(0,0,0,0.55)', 'rgba(0,0,0,0)']}
+            style={[s.topShade, { height: insets.top + 90 }]}
+            pointerEvents="none"
+          />
+          {status === 'analyzing' && (
+            <>
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.22)' }]} pointerEvents="none" />
+              <ScanFrame height={imageH} color={P.calories} />
+            </>
+          )}
 
-          {/* ── Photo ── */}
-          <View style={s.imageBox}>
-            <Image source={imageUri} style={s.image} contentFit="cover" cachePolicy="memory-disk" />
-            <View style={s.imageDim} />
-            {status === 'analyzing' && <ScanOverlay />}
-            {status !== 'analyzing' && (
-              <TouchableOpacity
-                style={[s.closeBtn, { top: insets.top + 12 }]}
+          <View style={[s.topBar, { top: insets.top + 8 }]}>
+            {status !== 'analyzing' ? (
+              <Pressable
                 onPress={onClose}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={({ pressed }) => [s.roundBtn, { opacity: pressed ? 0.75 : 1 }]}
               >
-                <Ionicons name="close" size={20} color="#FFF" />
-              </TouchableOpacity>
-            )}
+                <X size={20} color="#FFF" strokeWidth={2.4} />
+              </Pressable>
+            ) : <View />}
+
             {status === 'review' && (
-              <TouchableOpacity
-                style={[s.retakeChip, { top: insets.top + 12 }]}
-                onPress={() => { onClose(); onRetry?.(); }}
-                activeOpacity={0.8}
+              <Pressable
+                onPress={retake}
+                accessibilityRole="button"
+                style={({ pressed }) => [s.pillBtn, { opacity: pressed ? 0.75 : 1 }]}
               >
-                <Ionicons name="camera-outline" size={13} color="#FFF" />
-                <Text style={s.retakeChipText}>Retake</Text>
-              </TouchableOpacity>
+                <Camera size={15} color="#FFF" strokeWidth={2.2} />
+                <Text style={s.pillBtnText}>Retake</Text>
+              </Pressable>
             )}
           </View>
+        </View>
 
-          {/* ── Bottom sheet ── */}
-          <View style={[s.card, { backgroundColor: P.card, paddingBottom: insets.bottom + 16, shadowColor: P.shadow }]}>
-            <View style={[s.handle, { backgroundColor: P.handle }]} />
+        {/* ── Sheet ── */}
+        <View style={[s.sheet, { backgroundColor: P.card }]}>
+          {status === 'analyzing' && <AnalyzingPanel P={P} />}
 
-            {/* ── Analyzing ── */}
-            {status === 'analyzing' && (
-              <View style={s.centerContent}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <PulseDot />
-                  <Text style={[s.analyzeTitle, { color: P.text }]}>Scanning your food{dots}</Text>
-                </View>
-                <Text style={[s.analyzeCaption, { color: P.textMid }]}>AI is identifying the meal</Text>
-              </View>
-            )}
-
-            {/* ── Review ── */}
-            {status === 'review' && (
-              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={s.reviewContent}>
-
-                {/* AI badge + edit pen */}
-                <View style={s.headerRow}>
-                  <View style={[s.aiBadge, { backgroundColor: P.badgeBg }]}>
-                    <Ionicons name="sparkles" size={10} color={P.badgeText} />
-                    <Text style={[s.aiBadgeText, { color: P.badgeText }]}>AI DETECTED</Text>
-                    <View style={[s.aiBadgeSep, { backgroundColor: P.badgeText }]} />
-                    <Text style={[s.aiBadgeText, { color: P.badgeText }]}>94%</Text>
+          {status === 'review' && (
+            <Animated.View style={[{ flex: 1 }, revealStyle]}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={s.reviewContent}
+              >
+                {/* Badge row */}
+                <View style={s.badgeRow}>
+                  <View style={[s.aiBadge, { backgroundColor: P.caloriesSoft }]}>
+                    <Sparkles size={12} color={P.calories} strokeWidth={2.4} />
+                    <Text style={[s.aiBadgeText, { color: P.calories }]}>AI estimate</Text>
                   </View>
-                  <TouchableOpacity
-                    style={[s.penBtn, { backgroundColor: P.penBg }]}
+                  <Text style={[s.timeText, { color: P.textFaint }]}>{logTime}</Text>
+                </View>
+
+                {/* Name + edit */}
+                <View style={s.nameRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.foodMain, { color: P.text }]} numberOfLines={2}>{foodMain}</Text>
+                    {foodSub ? (
+                      <Text style={[s.foodSub, { color: P.textDim }]} numberOfLines={2}>with {foodSub}</Text>
+                    ) : null}
+                  </View>
+                  <Pressable
                     onPress={() => setEditVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit food and nutrition"
                     hitSlop={8}
+                    style={({ pressed }) => [s.editBtn, { backgroundColor: P.sunken, borderColor: P.cardEdge, opacity: pressed ? 0.75 : 1 }]}
                   >
-                    <Ionicons name="pencil" size={14} color={P.penIcon} />
-                  </TouchableOpacity>
+                    <Pencil size={14} color={P.text} strokeWidth={2.2} />
+                    <Text style={[s.editText, { color: P.text }]}>Edit</Text>
+                  </Pressable>
                 </View>
 
-                {/* Food name */}
-                <Text style={[s.foodMain, { color: P.text }]} numberOfLines={2}>{foodMain}</Text>
-                {foodSub ? (
-                  <Text style={[s.foodSub, { color: P.textMid }]} numberOfLines={1}>{foodSub}</Text>
-                ) : null}
-
-                {/* Meta: serving · weight · time */}
-                <Text style={[s.metaLine, { color: P.textFaint }]}>
-                  {'1 serving  ·  '}~{estWeight} g{'  ·  '}{logTime}
-                </Text>
-
-                {/* Meal type */}
-                <View style={{ marginBottom: 16 }}>
-                  <MealLabelPicker value={editMeal} onChange={setEditMeal} />
-                </View>
-
-                {/* Energy + macros card */}
-                <View style={[s.energyCard, { backgroundColor: P.energyBg }]}>
-                  <Text style={[s.energyLabel, { color: P.textFaint }]}>TOTAL ENERGY</Text>
-
-                  <View style={s.energyRow}>
-                    <View style={s.energyNumWrap}>
-                      <Text style={[s.energyNum, { color: P.text }]}>{cals}</Text>
-                      <Text style={[s.energyUnit, { color: P.textMid }]}>kcal</Text>
+                {/* Calories */}
+                <View style={[s.calCard, { backgroundColor: P.sunken, borderColor: P.cardEdge }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.calLabel, { color: P.textFaint }]}>Calories</Text>
+                    <View style={s.calNumRow}>
+                      <Text style={[s.calNum, { color: P.text }]}>{cals.toLocaleString()}</Text>
+                      <Text style={[s.calUnit, { color: P.textDim }]}>kcal</Text>
                     </View>
-                    {dailyPct > 0 && (
-                      <View style={s.dailyRow}>
-                        <View style={[s.dailyDot, { backgroundColor: O }]} />
-                        <Text style={[s.dailyPctText, { color: P.textMid }]}>{dailyPct}% of daily</Text>
-                      </View>
-                    )}
                   </View>
-
-                  {hasMacros && <MacroBar proteinG={protein} fatG={fat} carbsG={carbs} />}
-
-                  {hasMacros && (
-                    <View style={s.macroGrid}>
-                      {protein > 0 && (
-                        <View style={s.macroCol}>
-                          <View style={s.macroDotRow}>
-                            <View style={[s.macroDot, { backgroundColor: C_PROTEIN }]} />
-                            <Text style={[s.macroName, { color: P.textMid }]}>Protein</Text>
-                          </View>
-                          <Text style={[s.macroGrams, { color: P.text }]}>
-                            {protein}<Text style={[s.macroGUnit, { color: P.textMid }]}> g</Text>
-                          </Text>
-                          <Text style={[s.macroKcal, { color: P.textFaint }]}>{protein * 4} kcal</Text>
-                        </View>
-                      )}
-                      {fat > 0 && (
-                        <View style={[s.macroCol, s.macroColBordered, { borderLeftColor: P.divider }]}>
-                          <View style={s.macroDotRow}>
-                            <View style={[s.macroDot, { backgroundColor: C_FAT }]} />
-                            <Text style={[s.macroName, { color: P.textMid }]}>Fat</Text>
-                          </View>
-                          <Text style={[s.macroGrams, { color: P.text }]}>
-                            {fat}<Text style={[s.macroGUnit, { color: P.textMid }]}> g</Text>
-                          </Text>
-                          <Text style={[s.macroKcal, { color: P.textFaint }]}>{fat * 9} kcal</Text>
-                        </View>
-                      )}
-                      {carbs > 0 && (
-                        <View style={[s.macroCol, s.macroColBordered, { borderLeftColor: P.divider }]}>
-                          <View style={s.macroDotRow}>
-                            <View style={[s.macroDot, { backgroundColor: C_CARBS }]} />
-                            <Text style={[s.macroName, { color: P.textMid }]}>Carbs</Text>
-                          </View>
-                          <Text style={[s.macroGrams, { color: P.text }]}>
-                            {carbs}<Text style={[s.macroGUnit, { color: P.textMid }]}> g</Text>
-                          </Text>
-                          <Text style={[s.macroKcal, { color: P.textFaint }]}>{carbs * 4} kcal</Text>
-                        </View>
-                      )}
+                  {dailyPct > 0 && (
+                    <View style={s.ringWrap}>
+                      <BudgetRing pct={dailyPct} P={P} />
+                      <Text style={[s.ringCaption, { color: P.textFaint }]}>of daily{'\n'}budget</Text>
                     </View>
                   )}
                 </View>
 
-                {/* Micronutrients accordion */}
-                <TouchableOpacity
-                  style={[s.microRow, { borderTopColor: P.divider, borderBottomColor: microExpanded ? 'transparent' : P.divider }]}
-                  onPress={() => setMicroExpanded(!microExpanded)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[s.microText, { color: P.textMid }]}>See micronutrients</Text>
-                  <Ionicons name={microExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={P.textFaint} />
-                </TouchableOpacity>
-                {microExpanded && (
-                  <View style={[s.microContent, { borderBottomColor: P.divider }]}>
-                    <Text style={[s.microEmpty, { color: P.textFaint }]}>Micronutrient data coming soon.</Text>
+                {/* Macros */}
+                {hasMacros && (
+                  <View style={s.macroRow}>
+                    <MacroTile label="Protein" grams={protein} kcal={protein * 4} share={(protein * 4) / macroKcal} color={P.protein} soft={P.proteinSoft} P={P} />
+                    <MacroTile label="Carbs"   grams={carbs}   kcal={carbs * 4}   share={(carbs * 4) / macroKcal}   color={P.carbs}   soft={P.carbsSoft}   P={P} />
+                    <MacroTile label="Fat"     grams={fat}     kcal={fat * 9}     share={(fat * 9) / macroKcal}     color={P.fat}     soft={P.fatSoft}     P={P} />
                   </View>
                 )}
 
-                {/* Actions */}
-                <View style={s.actionRow}>
-                  <TouchableOpacity
-                    style={[s.discardBtn, { backgroundColor: P.discardBg }]}
-                    onPress={onClose}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={[s.discardBtnText, { color: P.discardText }]}>Discard</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[s.logBtn, isSaving && { opacity: 0.6 }]}
-                    onPress={handleAddToLog}
-                    activeOpacity={0.85}
-                    disabled={isSaving}
-                  >
-                    <Text style={s.logBtnText}>{isSaving ? 'Saving…' : 'Add to log'}</Text>
-                    {!isSaving && <Ionicons name="arrow-forward" size={16} color="#FFF" />}
-                  </TouchableOpacity>
+                {/* Meal */}
+                <Text style={[s.sectionLabel, { color: P.textFaint }]}>Log as</Text>
+                <MealChips value={editMeal} onChange={setEditMeal} P={P} />
+
+                {/* Honesty note */}
+                <View style={s.noteRow}>
+                  <Info size={14} color={P.textFaint} strokeWidth={2} />
+                  <Text style={[s.noteText, { color: P.textFaint }]}>
+                    Estimated from your photo. Portions can be off, so tap Edit to adjust.
+                  </Text>
                 </View>
               </ScrollView>
-            )}
 
-            {/* ── Retry ── */}
-            {status === 'retry' && (
-              <View style={s.centerContent}>
-                <View style={[s.statusIcon, { backgroundColor: O10 }]}>
-                  <Ionicons name="camera-outline" size={28} color={O} />
-                </View>
-                <Text style={[s.analyzeTitle, { color: P.text }]}>No food detected</Text>
-                <Text style={[s.analyzeCaption, { color: P.textMid }]}>
-                  Make sure food is clearly visible in the frame and try again.
-                </Text>
-                <View style={[s.actionRow, { alignSelf: 'stretch' }]}>
-                  <TouchableOpacity style={[s.discardBtn, { backgroundColor: P.discardBg }]} onPress={onClose} activeOpacity={0.75}>
-                    <Text style={[s.discardBtnText, { color: P.discardText }]}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={s.logBtn} onPress={() => { onClose(); onRetry?.(); }} activeOpacity={0.85}>
-                    <Ionicons name="camera" size={16} color="#FFF" />
-                    <Text style={s.logBtnText}>Retake Photo</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-
-            {/* ── Error ── */}
-            {status === 'error' && (
-              <View style={s.centerContent}>
-                <View style={[s.statusIcon, { backgroundColor: 'rgba(239,68,68,0.12)' }]}>
-                  <Ionicons name="alert-circle-outline" size={28} color="#EF4444" />
-                </View>
-                <Text style={[s.analyzeTitle, { color: P.text }]}>Could not identify food</Text>
-                <Text style={[s.analyzeCaption, { color: P.textMid }]}>
-                  Try a clearer photo or add the meal manually.
-                </Text>
-                <TouchableOpacity
-                  style={[s.logBtn, { backgroundColor: '#374151', alignSelf: 'stretch' }]}
+              <View style={[s.footer, { borderTopColor: P.hair, paddingBottom: Math.max(insets.bottom, 14) }]}>
+                <Pressable
                   onPress={onClose}
-                  activeOpacity={0.85}
+                  disabled={isSaving}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [s.secondaryBtn, { backgroundColor: P.sunken, borderColor: P.cardEdge, opacity: pressed ? 0.75 : 1 }]}
                 >
-                  <Text style={s.logBtnText}>Close</Text>
-                </TouchableOpacity>
+                  <Text style={[s.secondaryText, { color: P.text }]}>Discard</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleAddToLog}
+                  disabled={isSaving}
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: isSaving }}
+                  style={({ pressed }) => [s.primaryBtn, { backgroundColor: P.calories, opacity: isSaving ? 0.6 : pressed ? 0.88 : 1 }]}
+                >
+                  <Text style={s.primaryText} numberOfLines={1}>
+                    {isSaving ? 'Saving…' : `Add to ${mealName}`}
+                  </Text>
+                  {!isSaving && <ArrowRight size={18} color="#FFF" strokeWidth={2.4} />}
+                </Pressable>
               </View>
-            )}
-          </View>
+            </Animated.View>
+          )}
 
-          {/* Edit the detected food in the shared edit-meal modal. */}
-          <ManualMealInputModal
-            visible={editVisible}
-            onClose={() => setEditVisible(false)}
-            onSubmit={applyEdits}
-            presetLabel={editMeal}
-            initialValues={{
-              name:     editName,
-              calories: cals,
-              protein:  protein || undefined,
-              carbs:    carbs || undefined,
-              fat:      fat || undefined,
-            }}
-          />
+          {(status === 'retry' || status === 'error') && (
+            <Animated.View style={[s.stateWrap, revealStyle, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+              <View style={s.stateCenter}>
+                <View
+                  style={[
+                    s.stateIcon,
+                    { backgroundColor: status === 'retry' ? P.caloriesSoft : P.dangerSoft },
+                  ]}
+                >
+                  {status === 'retry'
+                    ? <Camera size={28} color={P.calories} strokeWidth={2} />
+                    : <TriangleAlert size={28} color={P.danger} strokeWidth={2} />}
+                </View>
+                <Text style={[s.stateTitleLg, { color: P.text }]}>
+                  {status === 'retry' ? 'No food found' : 'Couldn’t analyze this photo'}
+                </Text>
+                <Text style={[s.stateBodyLg, { color: P.textDim }]}>
+                  {status === 'retry'
+                    ? 'Make sure the whole plate is in frame and well lit, then try again.'
+                    : 'Something went wrong on our side. Try another photo or add the meal manually.'}
+                </Text>
+                {status === 'retry' && (
+                  <View style={[s.tips, { backgroundColor: P.sunken, borderColor: P.cardEdge }]}>
+                    {['Shoot from above, about an arm’s length away', 'Use daylight or a bright room', 'One plate or dish per photo'].map((tip) => (
+                      <View key={tip} style={s.tipRow}>
+                        <Check size={14} color={P.calories} strokeWidth={2.6} />
+                        <Text style={[s.tipText, { color: P.text }]}>{tip}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              <View style={s.stateActions}>
+                <Pressable
+                  onPress={retake}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [s.primaryBtn, s.fullBtn, { backgroundColor: P.calories, opacity: pressed ? 0.88 : 1 }]}
+                >
+                  <Camera size={18} color="#FFF" strokeWidth={2.2} />
+                  <Text style={s.primaryText}>Retake photo</Text>
+                </Pressable>
+                <Pressable
+                  onPress={onClose}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [s.textBtn, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Text style={[s.secondaryText, { color: P.textDim }]}>Close</Text>
+                </Pressable>
+              </View>
+            </Animated.View>
+          )}
         </View>
-      </KeyboardAvoidingView>
+
+        {/* Edit the detected food in the shared edit-meal modal. */}
+        <ManualMealInputModal
+          visible={editVisible}
+          onClose={() => setEditVisible(false)}
+          onSubmit={applyEdits}
+          presetLabel={editMeal}
+          initialValues={{
+            name:     editName,
+            calories: cals,
+            protein:  protein || undefined,
+            carbs:    carbs || undefined,
+            fat:      fat || undefined,
+          }}
+        />
+      </View>
     </Modal>
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
+// ── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root:     { flex: 1 },
-  imageBox: { height: IMAGE_H, width: SW, overflow: 'hidden', backgroundColor: '#000' },
-  image:    { width: SW, height: IMAGE_H },
-  imageDim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.18)' },
+  root: { flex: 1 },
 
-  closeBtn: {
-    position: 'absolute', left: 20,
-    width: 38, height: 38, borderRadius: 19,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+  topShade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  topBar: {
+    position: 'absolute', left: 16, right: 16,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  roundBtn: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center', justifyContent: 'center',
   },
-  retakeChip: {
-    position: 'absolute', right: 16,
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+  pillBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    height: 40, paddingHorizontal: 16, borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
-  retakeChipText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
+  pillBtnText: { color: '#FFF', fontSize: 14, fontWeight: '700' },
 
-  card: {
-    flex: 1, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingTop: 10, marginTop: -24,
-    shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.10, shadowRadius: 18, elevation: 20,
+  sheet: {
+    flex: 1,
+    marginTop: -SHEET_OVERLAP,
+    borderTopLeftRadius: SHEET_RADIUS,
+    borderTopRightRadius: SHEET_RADIUS,
+    overflow: 'hidden',
   },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: 8 },
 
-  reviewContent: { paddingHorizontal: 20, paddingBottom: 8 },
+  // Analyzing
+  analyzing:     { paddingHorizontal: 22, paddingTop: 26 },
+  analyzingHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  analyzingIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stateTitle:    { fontFamily: 'Syne_700Bold', fontSize: 20, letterSpacing: -0.3 },
+  stateBody:     { fontSize: 13, marginTop: 2 },
+  stepRow:       { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepDot:       { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  stepDotInner:  { width: 8, height: 8, borderRadius: 4 },
+  stepLabel:     { fontSize: 15, letterSpacing: -0.2 },
 
-  // Header
-  headerRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  aiBadge:     { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99 },
-  aiBadgeSep:  { width: 3, height: 3, borderRadius: 1.5, opacity: 0.6 },
-  aiBadgeText: { fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  penBtn:      { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  // Review
+  reviewContent: { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 12 },
+  badgeRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  aiBadge:       { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 26, borderRadius: 13 },
+  aiBadgeText:   { fontSize: 12, fontWeight: '700' },
+  timeText:      { fontSize: 13, fontWeight: '500' },
 
-  // Food name
-  foodMain: { fontFamily: 'Syne_700Bold', fontSize: 28, fontWeight: '800', letterSpacing: -0.7, lineHeight: 34, marginBottom: 2 },
-  foodSub:  { fontSize: 16, fontWeight: '500', letterSpacing: -0.2, marginBottom: 4 },
-  metaLine: { fontSize: 12, fontWeight: '500', marginBottom: 14 },
-
-  // Meal tabs (segment control)
-  // Energy + macro card
-  energyCard:    { borderRadius: 16, padding: 16, marginBottom: 4 },
-  energyLabel:   { fontSize: 10, fontWeight: '700', letterSpacing: 1, marginBottom: 4 },
-  energyRow:     { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  energyNumWrap: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
-  energyNum:     { fontSize: 52, fontWeight: '800', letterSpacing: -2.5, lineHeight: 56 },
-  energyUnit:    { fontSize: 17, fontWeight: '600', marginBottom: 5 },
-  dailyRow:      { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 8 },
-  dailyDot:      { width: 7, height: 7, borderRadius: 3.5 },
-  dailyPctText:  { fontSize: 13, fontWeight: '600' },
-
-  // Macro columns
-  macroGrid:       { flexDirection: 'row' },
-  macroCol:        { flex: 1, paddingVertical: 4, paddingHorizontal: 10 },
-  macroColBordered: { borderLeftWidth: 1 },
-  macroDotRow:     { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
-  macroDot:        { width: 7, height: 7, borderRadius: 3.5 },
-  macroName:       { fontSize: 11, fontWeight: '500' },
-  macroGrams:      { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
-  macroGUnit:      { fontSize: 13, fontWeight: '500' },
-  macroKcal:       { fontSize: 11, fontWeight: '500', marginTop: 1 },
-
-  // Micronutrients
-  microRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderTopWidth: 1, borderBottomWidth: 1, marginBottom: 12 },
-  microText:    { fontSize: 14, fontWeight: '600' },
-  microContent: { paddingBottom: 12, borderBottomWidth: 1, marginBottom: 4, marginTop: -12 },
-  microEmpty:   { fontSize: 12, fontWeight: '500', textAlign: 'center', paddingVertical: 8 },
-
-  // Actions
-  actionRow:      { flexDirection: 'row', gap: 10, paddingTop: 4, paddingBottom: 4 },
-  discardBtn:     { flex: 1, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  discardBtnText: { fontSize: 15, fontWeight: '700' },
-  logBtn: {
-    flex: 2, height: 54, borderRadius: 16, backgroundColor: O,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    shadowColor: O, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
+  nameRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginBottom: 18 },
+  foodMain: { fontFamily: 'Syne_700Bold', fontSize: 28, letterSpacing: -0.7, lineHeight: 33 },
+  foodSub:  { fontSize: 15, fontWeight: '500', marginTop: 4, lineHeight: 20 },
+  editBtn:  {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, marginTop: 2,
   },
-  logBtnText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
+  editText: { fontSize: 14, fontWeight: '700' },
 
-  // Edit mode
-  editHeader:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, paddingBottom: 16 },
-  editTitle:    { fontFamily: 'Syne_700Bold', fontSize: 17, fontWeight: '800' },
-  doneBtn:      { backgroundColor: O20, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10 },
-  doneBtnText:  { color: O, fontSize: 13, fontWeight: '700' },
-  fieldBlock:   { gap: 8 },
-  fieldLabel:   { fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  nameInput:    { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, paddingVertical: 4, borderBottomWidth: 1 },
-  calsInput:    { fontSize: 42, fontWeight: '800', letterSpacing: -1.5, paddingVertical: 0, minWidth: 80 },
-  calsUnit:     { fontSize: 16, fontWeight: '600' },
-  macroInputGrid: { flexDirection: 'row', gap: 8 },
-  divider:      { height: 1, marginVertical: 12 },
+  calCard: {
+    flexDirection: 'row', alignItems: 'center',
+    borderRadius: 20, borderWidth: 1, paddingHorizontal: 18, paddingVertical: 16, marginBottom: 10,
+  },
+  calLabel:   { fontSize: 13, fontWeight: '600', marginBottom: 2 },
+  calNumRow:  { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  calNum:     { fontSize: 46, fontWeight: '800', letterSpacing: -2, lineHeight: 52 },
+  calUnit:    { fontSize: 17, fontWeight: '600' },
+  ringWrap:   { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  ringPct:    { fontSize: 14, fontWeight: '800', letterSpacing: -0.3 },
+  ringCaption:{ fontSize: 12, fontWeight: '500', lineHeight: 15 },
 
-  // States
-  centerContent:  { alignItems: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8, gap: 12 },
-  analyzeTitle:   { fontFamily: 'Syne_700Bold', fontSize: 18, fontWeight: '700' },
-  analyzeCaption: { fontSize: 13, fontWeight: '500', textAlign: 'center' },
-  statusIcon:     { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  macroRow:   { flexDirection: 'row', gap: 10, marginBottom: 22 },
+  macroTile:  { flex: 1, borderRadius: 16, borderWidth: 1, padding: 12 },
+  macroLabel: { fontSize: 12, fontWeight: '600' },
+  macroGrams: { fontSize: 22, fontWeight: '800', letterSpacing: -0.6, marginTop: 4 },
+  macroUnit:  { fontSize: 13, fontWeight: '600' },
+  macroTrack: { height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 10 },
+  macroFill:  { height: 4, borderRadius: 2 },
+  macroKcal:  { fontSize: 11, fontWeight: '500', marginTop: 6 },
+
+  sectionLabel: { fontSize: 13, fontWeight: '600', marginBottom: 10 },
+  chipsScroll:  { marginHorizontal: -22 },
+  chipsContent: { paddingHorizontal: 22, gap: 8 },
+  chip: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1,
+  },
+  chipText: { fontSize: 14, fontWeight: '600' },
+
+  noteRow:  { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 18 },
+  noteText: { flex: 1, fontSize: 12, lineHeight: 17 },
+
+  footer: {
+    flexDirection: 'row', gap: 10,
+    paddingHorizontal: 22, paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  primaryBtn: {
+    flex: 2, height: 56, borderRadius: 18,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    paddingHorizontal: 16,
+  },
+  primaryText:   { color: '#FFF', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+  secondaryBtn:  { flex: 1, height: 56, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  secondaryText: { fontSize: 15, fontWeight: '700' },
+
+  // Retry / error
+  stateWrap:    { flex: 1, paddingHorizontal: 22, paddingTop: 28 },
+  stateCenter:  { flex: 1, alignItems: 'center' },
+  stateIcon:    { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  stateTitleLg: { fontFamily: 'Syne_700Bold', fontSize: 22, letterSpacing: -0.4, textAlign: 'center' },
+  stateBodyLg:  { fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8, maxWidth: 320 },
+  tips:         { alignSelf: 'stretch', borderRadius: 16, borderWidth: 1, padding: 16, gap: 12, marginTop: 22 },
+  tipRow:       { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tipText:      { flex: 1, fontSize: 14, lineHeight: 19 },
+  stateActions: { gap: 4 },
+  fullBtn:      { flex: 0, alignSelf: 'stretch' },
+  textBtn:      { height: 48, alignItems: 'center', justifyContent: 'center' },
 });
