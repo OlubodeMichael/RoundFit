@@ -1,6 +1,7 @@
 import {
   View, StyleSheet, TextInput,
   Animated, KeyboardAvoidingView, Platform, Easing,
+  Keyboard, Pressable,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -8,9 +9,6 @@ import { PrimaryCTA } from '@/components/onboarding/primary-cta';
 import { OnboardingQuestion } from '@/components/onboarding/onboarding-question';
 import { useOnboardingDraft } from '@/components/onboarding/onboarding-draft';
 import { WhyWeAsk } from '@/components/onboarding/why-we-ask';
-
-/** 36pt × 1.2 ≈ 43pt at most: still large, always fits the 76pt input. */
-const NAME_MAX_FONT_SCALE = 1.2;
 
 export default function NameScreen() {
   const router = useRouter();
@@ -58,7 +56,9 @@ export default function NameScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <View style={[s.root, { backgroundColor: bg }]}>
+      {/* Tapping anywhere outside the field closes the keyboard. The field and the
+          Continue button still handle their own taps. */}
+      <Pressable style={[s.root, { backgroundColor: bg }]} onPress={Keyboard.dismiss} accessible={false}>
 
         <View style={{ flex: 1 }}>
           <Animated.View style={[s.body, { opacity: fade, transform: [{ translateY: slideY }] }]}>
@@ -77,13 +77,17 @@ export default function NameScreen() {
                 onChangeText={(value) => updateDraft({ name: value })}
                 placeholder="Your first name"
                 placeholderTextColor={placeholderColor}
-                // Already display-sized; cap Dynamic Type so it stays inside the box.
-                maxFontSizeMultiplier={NAME_MAX_FONT_SCALE}
+                // Already display-sized (36pt), so it does not scale with iOS Text
+                // Size. A cap (maxFontSizeMultiplier 1.2) was not enough: at the
+                // accessibility sizes iOS still laid the placeholder out for the
+                // larger font and clipped its top inside the fixed-height field.
+                allowFontScaling={false}
                 autoCapitalize="words"
-                returnKeyType="done"
+                returnKeyType="default"
                 onFocus={() => setFocus(true)}
                 onBlur={() => setFocus(false)}
-                onSubmitEditing={() => canContinue && router.push({ pathname: '/onboarding/sources', params: { ...params, name: name.trim() } })}
+                // Plain return key (no ✓): it only closes the keyboard. Continue moves on.
+                onSubmitEditing={() => Keyboard.dismiss()}
               />
               {/* Underline */}
               <View style={[s.underlineTrack, { backgroundColor: lo }]}>
@@ -105,7 +109,7 @@ export default function NameScreen() {
           disabled={!canContinue}
           onPress={() => router.push({ pathname: '/onboarding/sources', params: { ...params, name: name.trim() } })}
         />
-      </View>
+      </Pressable>
     </KeyboardAvoidingView>
   );
 }
@@ -121,9 +125,8 @@ const s = StyleSheet.create({
   inputWrap:      { marginTop: 36, gap: 0 },
   // Explicit height: without it iOS sizes a single-line input from the font's
   // ascent only and clips the bottom of large text and its placeholder. The
-  // height must also fit the font at its largest allowed scale
-  // (NAME_MAX_FONT_SCALE): at 60pt, a larger iOS Text Size grew the 36pt font
-  // past the box and clipped the top of the text on device.
+  // field does not scale with iOS Text Size (allowFontScaling={false}): a
+  // larger Text Size grew the 36pt font past the box and clipped the top.
   input:          {
     fontSize: 36, fontWeight: '700', letterSpacing: -0.8,
     height: 76, paddingVertical: 0, paddingHorizontal: 0,

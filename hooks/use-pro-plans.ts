@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 
-import { fetchProPlans, isTrialEligible, type ProPlans } from "@/lib/storekit";
+import {
+  fetchProPlans,
+  isTrialEligible,
+  type ProPlans,
+  type ProPlansDiagnostics,
+} from "@/lib/storekit";
 
 /**
  * `loading`     first fetch in flight.
@@ -15,6 +20,15 @@ export type ProPlansStatus = "loading" | "ready" | "unavailable" | "disabled";
 export interface ProPlansError {
   code: string;
   message: string;
+  /** What the store actually did, for the paywall line and PostHog. */
+  diagnostics?: ProPlansDiagnostics;
+}
+
+/** Short, user-safe summary, e.g. "store USA, 0 of 2 returned". */
+export function describeDiagnostics(d: ProPlansDiagnostics | undefined): string {
+  if (!d) return "";
+  if (!d.connected) return "App Store not reachable";
+  return `store ${d.storefront ?? "unknown"}, ${d.rawCount} of 2 returned`;
 }
 
 export interface ProPlansValue {
@@ -55,18 +69,24 @@ export function useProPlans(): ProPlansValue {
   const reload = useCallback(async () => {
     if (!supported) return;
     try {
-      const next = await fetchProPlans();
+      const { plans: next, diagnostics } = await fetchProPlans();
       if (!mounted.current) return;
       setPlans(next);
       if (next.annual && next.monthly) {
         setError(null);
         setStatus("ready");
       } else {
+        const code = !diagnostics.connected
+          ? "STORE_UNAVAILABLE"
+          : diagnostics.rawCount > 0
+            ? "PRODUCTS_FILTERED"
+            : "PRODUCTS_EMPTY";
         setError({
-          code: "PRODUCTS_EMPTY",
+          code,
           message: `App Store returned ${[next.annual && "annual", next.monthly && "monthly"]
             .filter(Boolean)
             .join(" and ") || "no plans"}.`,
+          diagnostics,
         });
         setStatus("unavailable");
       }

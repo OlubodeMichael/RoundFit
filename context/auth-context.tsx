@@ -26,6 +26,10 @@ import {
 } from "@/utils/auth-user-cache";
 import { prefetchAvatarImage } from "@/utils/avatar-image-cache";
 import { markJustSignedUp, clearSignupPaywall } from "@/utils/post-signup-paywall";
+import {
+  clearCompletedOnboardingProfile,
+  getCompletedOnboardingProfile,
+} from "@/utils/completed-onboarding";
 import { createAppleSignInNonce } from "@/utils/apple-sign-in-nonce";
 import {
   firstNameFromFullName,
@@ -1157,6 +1161,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (fetchedUser) {
+        // The account already has a profile: fresh onboarding answers must not
+        // overwrite it, so drop them.
+        clearCompletedOnboardingProfile();
         setUser(fetchedUser);
         setProfileSetupPending(false);
         setStatus("authenticated");
@@ -1187,13 +1194,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadUserFromServer]);
 
   // ── OAuth profile setup ───────────────────────────────────────────────────
+  // One save at a time: the sign-up screen and the automatic save below can both
+  // ask for it in the same moment, and a second POST would race the first.
+  const oauthSetupInFlightRef = useRef<Promise<boolean> | null>(null);
+
   const setupOAuthProfile = useCallback(
-    async (
+    (
       profile: Omit<
         UserProfile,
         "id" | "email" | "createdAt" | "tdee" | "calorieBudget"
       >,
     ): Promise<boolean> => {
+      if (oauthSetupInFlightRef.current) return oauthSetupInFlightRef.current;
+      const run = runOAuthProfileSetup(profile).finally(() => {
+        oauthSetupInFlightRef.current = null;
+      });
+      oauthSetupInFlightRef.current = run;
+      return run;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loadUserFromServer, socialFirstName],
+  );
+
+  async function runOAuthProfileSetup(
+    profile: Omit<
+      UserProfile,
+      "id" | "email" | "createdAt" | "tdee" | "calorieBudget"
+    >,
+  ): Promise<boolean> {
+    {
       setError(null);
       setIsLoading(true);
 
@@ -1248,6 +1277,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return false;
         }
 
+        clearCompletedOnboardingProfile();
         setUser(nextUser);
         setProfileSetupPending(false);
         markJustSignedUp();
@@ -1260,9 +1290,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } finally {
         setIsLoading(false);
       }
-    },
-    [loadUserFromServer, socialFirstName],
-  );
+    }
+  }
+
+  // An OAuth sign-in came back without a RoundFit profile, but the user just
+  // finished onboarding: save those answers now instead of sending them to
+  // "Ready to create your profile?". Runs wherever the user happens to be, so it
+  // no longer depends on the sign-up screen still being mounted. The router gate
+  // holds its complete-profile redirect while answers are pending.
+  useEffect(() => {
+    if (status !== "needs-profile" || !profileSetupPending) return;
+    const answers = getCompletedOnboardingProfile();
+    if (!answers) return;
+    void setupOAuthProfile(answers);
+  }, [status, profileSetupPending, setupOAuthProfile]);
 
   // ── Sign out ─────────────────────────────────────────────────────────────
   const signOut = useCallback(async () => {
@@ -1278,6 +1319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
     await clearTokens();
     clearSignupPaywall();
+    clearCompletedOnboardingProfile();
     const { clearUserCachesOnLogout } = await import('@/utils/clear-user-caches');
     await clearUserCachesOnLogout();
 

@@ -11,6 +11,7 @@
  */
 import {
   fetchProducts,
+  getStorefront,
   initConnection,
   isEligibleForIntroOfferIOS,
   type ProductSubscriptionIOS,
@@ -74,21 +75,58 @@ function toPlan(kind: ProPlanKind, product: ProductSubscriptionIOS): ProPlan {
 }
 
 /**
+ * What happened on the last plans fetch, for the paywall error line and PostHog.
+ * Separates "could not reach the store" from "Apple answered with nothing" and
+ * from "Apple answered but we dropped the products", which all look the same to a
+ * user.
+ */
+export interface ProPlansDiagnostics {
+  /** `initConnection()` result; false means StoreKit itself was unavailable. */
+  connected: boolean;
+  /** App Store country of the account on this device, e.g. "USA". */
+  storefront: string | null;
+  /** How many products Apple returned before any filtering. */
+  rawCount: number;
+  /** `id:platform:type` of everything Apple returned. */
+  rawSummary: string[];
+}
+
+export interface ProPlansResult {
+  plans: ProPlans;
+  diagnostics: ProPlansDiagnostics;
+}
+
+async function readStorefront(): Promise<string | null> {
+  try {
+    return (await getStorefront()) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Read both Pro products from the App Store. A plan Apple does not return (not
  * attached to a submitted version yet, wrong storefront) comes back as null rather
  * than throwing; the caller decides what "nothing to sell" looks like.
  */
-export async function fetchProPlans(): Promise<ProPlans> {
+export async function fetchProPlans(): Promise<ProPlansResult> {
   const empty: ProPlans = { annual: null, monthly: null };
-  if (!(await connectStore())) return empty;
+  const connected = await connectStore();
+  if (!connected) {
+    return { plans: empty, diagnostics: { connected, storefront: null, rawCount: 0, rawSummary: [] } };
+  }
 
-  const products = await fetchProducts({
-    skus: [PRO_PRODUCT_IDS.annual, PRO_PRODUCT_IDS.monthly],
-    type: "subs",
-  });
+  const [products, storefront] = await Promise.all([
+    fetchProducts({
+      skus: [PRO_PRODUCT_IDS.annual, PRO_PRODUCT_IDS.monthly],
+      type: "subs",
+    }),
+    readStorefront(),
+  ]);
 
+  const raw = products ?? [];
   const byId = new Map<string, ProductSubscriptionIOS>();
-  for (const product of products ?? []) {
+  for (const product of raw) {
     if (product.platform === "ios" && product.type === "subs") {
       byId.set(product.id, product as ProductSubscriptionIOS);
     }
@@ -97,8 +135,16 @@ export async function fetchProPlans(): Promise<ProPlans> {
   const annual = byId.get(PRO_PRODUCT_IDS.annual);
   const monthly = byId.get(PRO_PRODUCT_IDS.monthly);
   return {
-    annual: annual ? toPlan("annual", annual) : null,
-    monthly: monthly ? toPlan("monthly", monthly) : null,
+    plans: {
+      annual: annual ? toPlan("annual", annual) : null,
+      monthly: monthly ? toPlan("monthly", monthly) : null,
+    },
+    diagnostics: {
+      connected,
+      storefront,
+      rawCount: raw.length,
+      rawSummary: raw.map((p) => `${p.id}:${p.platform}:${p.type}`),
+    },
   };
 }
 

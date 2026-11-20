@@ -48,6 +48,7 @@ import {
   consumeSignupPaywall,
   isAwaitingSignupPaywall,
 } from "@/utils/post-signup-paywall";
+import { hasCompletedOnboardingProfile } from "@/utils/completed-onboarding";
 import { BurnCoachProvider } from "@/context/burn-coach-context";
 import { CheckinProvider } from "@/context/checkin-context";
 import { CycleProvider } from "@/context/cycle-context";
@@ -93,6 +94,8 @@ function AppNavigator() {
   const previousPathname = useRef<string | undefined>(undefined);
   const navigatorReady = Boolean(navState?.key);
   const subscription = useSubscriptionOptional();
+  // Set while a post-signup redirect to /paywall is in flight (see the gate).
+  const sentToSignupPaywall = useRef(false);
 
   // Daily insight notification: sleep background delivery + generic fallback.
   useDailyInsightNotification();
@@ -121,6 +124,8 @@ function AppNavigator() {
     if (!navigatorReady) return;
     if (status === "loading") return;
 
+    if (status === "unauthenticated") sentToSignupPaywall.current = false;
+
     const top = segments[0];
     // `paywall` is public: it must be reachable before sign-up (pre-signup paywall
     // placement) and while signed out, otherwise the unauthenticated redirect
@@ -131,7 +136,11 @@ function AppNavigator() {
     const authScreen = segments[1];
 
     // Valid session but no RoundFit profile row yet — finish onboarding to create one.
-    if (status === "needs-profile" && top !== "onboarding") {
+    // Not when the user has just finished onboarding: the auth layer is saving
+    // those answers (utils/completed-onboarding.ts) and will flip to
+    // `authenticated`. Complete-profile is only for an OAuth sign-in that has no
+    // onboarding behind it.
+    if (status === "needs-profile" && top !== "onboarding" && !hasCompletedOnboardingProfile()) {
       router.replace("/onboarding/complete-profile");
       return;
     }
@@ -145,15 +154,13 @@ function AppNavigator() {
     // The paywall is still reached two ways: once after sign-up (below, and
     // dismissible), and from any locked surface or Settings.
     //
-    // A subscriber who lands on it anyway — deep link, stale history — is sent
-    // home rather than left staring at plans they already bought.
-    if (
-      PAYWALL_ENABLED &&
-      hasActiveUserSession(status, user) &&
-      (subscription?.isPremium ?? false) &&
-      (top as string) === "paywall"
-    ) {
-      router.replace("/(tabs)");
+    // Once open, only the user closes it (X, purchase, restore). The gate used to
+    // send subscribers away from it, but the entitlement resolves a moment after
+    // the screen appears (and sandbox subscriptions renew every few minutes), so
+    // the paywall flashed and closed on its own. The screen tells a subscriber
+    // they already have Pro instead.
+    if ((top as string) === "paywall") {
+      sentToSignupPaywall.current = false;
       return;
     }
 
@@ -178,10 +185,16 @@ function AppNavigator() {
           // an App Review rejection.
           const canSell = (subscription?.status ?? "disabled") !== "disabled";
           if (canSell && !(subscription?.isPremium ?? false)) {
+            sentToSignupPaywall.current = true;
             router.replace("/paywall" as Href);
             return;
           }
         }
+        // The replace to /paywall above has not committed yet: this effect can
+        // run again (user / entitlement updates) while segments still read
+        // `auth`, and the flag is already consumed, so without this guard it
+        // would immediately replace the paywall with the home screen.
+        if (sentToSignupPaywall.current) return;
         router.replace("/(tabs)");
         return;
       }

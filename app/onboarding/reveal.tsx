@@ -6,6 +6,8 @@ import {
 } from '@/utils/onboarding-mapping';
 import { hasActiveUserSession, type UserGoal } from '@/context/auth-context';
 import { isAwaitingSignupPaywall } from '@/utils/post-signup-paywall';
+import { setCompletedOnboardingProfile } from '@/utils/completed-onboarding';
+import { useOnboardingDraft } from '@/components/onboarding/onboarding-draft';
 import { useAuth } from '@/hooks/use-auth';
 import {
   buildOnboardingProfile,
@@ -124,11 +126,35 @@ export default function RevealScreen() {
     goal:          canonicalGoal,
   }), [age, heightCm, weightKg, canonicalActivity, canonicalGoal, params.sex]);
 
-  const name         = parseOnboardingParam(params.name)?.trim() || 'You';
-  const canFinishOAuth = hasOnboardingParams(params);
-  const oauthProfile = useMemo(() => buildOnboardingProfile(params), [params]);
+  // Route params carry the answers forward, but any step can drop one (back /
+  // forward navigation, a skipped branch). The draft holds every answer, so it
+  // fills the gaps; otherwise sign-up would have nothing complete to save and the
+  // user would be asked to create their profile again.
+  const { draft } = useOnboardingDraft();
+  const profileParams = useMemo(() => {
+    const pick = (key: keyof typeof params, fallback: string | undefined) =>
+      parseOnboardingParam(params[key])?.trim() || fallback;
+    return {
+      name:     pick('name', draft.name.trim() || undefined),
+      age:      pick('age', draft.age > 0 ? String(draft.age) : undefined),
+      sex:      pick('sex', draft.sex ?? undefined),
+      height:   pick('height', draft.heightCm > 0 ? String(Math.round(draft.heightCm)) : undefined),
+      weight:   pick('weight', draft.weightKg > 0 ? String(Math.round(draft.weightKg)) : undefined),
+      goal:     pick('goal', draft.goals[0]),
+      activity: pick('activity', draft.activity ?? undefined),
+      unit:     pick('unit', draft.unit),
+    };
+  }, [params, draft]);
+
+  const name         = profileParams.name || 'You';
+  const canFinishOAuth = hasOnboardingParams(profileParams);
+  const oauthProfile = useMemo(() => buildOnboardingProfile(profileParams), [profileParams]);
 
   async function handleContinue() {
+    // Onboarding is done: keep the answers so whichever sign-in follows can save
+    // them, even if this screen is gone by the time it returns.
+    setCompletedOnboardingProfile(canFinishOAuth ? oauthProfile : null);
+
     if (profileSetupPending && canFinishOAuth) {
       setSavingPlan(true);
       try {
@@ -143,7 +169,7 @@ export default function RevealScreen() {
     // Sign-up comes first: the paywall now sits *after* account creation, so it
     // is the root gate — not this screen — that presents it. Params carry the
     // collected onboarding profile through to registration.
-    router.push({ pathname: '/auth/sign-up-options', params } as never);
+    router.push({ pathname: '/auth/sign-up-options', params: { ...params, ...profileParams } } as never);
   }
   const goalLabel    = GOAL_LABEL[canonicalGoal];
   const isImperial   = parseOnboardingParam(params.unit) === 'imperial';

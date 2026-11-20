@@ -68,6 +68,7 @@ export default function ProfileScreen() {
   };
 
   return (
+    <>
     <ScrollView
       style={{ flex: 1, backgroundColor: P.bg }}
       contentInsetAdjustmentBehavior="never"
@@ -176,15 +177,20 @@ export default function ProfileScreen() {
 
       <Text style={[s.version, { color: P.faint }]}>RoundFit v1.0.0</Text>
 
-      <DeleteAccountModal
-        visible={deleteModalOpen}
-        onClose={() => setDeleteModalOpen(false)}
-        onDelete={deleteAccount}
-      />
-
       {/* Avatar actions sheet + viewer */}
       {overlay}
     </ScrollView>
+
+    {/* Outside the ScrollView on purpose: a Modal still receives touches through
+        its React parent, and a ScrollView's default keyboard handling spends the
+        first tap closing the keyboard. Inside it, "Delete account permanently"
+        needed two taps while the confirm field had focus. */}
+    <DeleteAccountModal
+      visible={deleteModalOpen}
+      onClose={() => setDeleteModalOpen(false)}
+      onDelete={deleteAccount}
+    />
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { RoundFitPaywall, type PaywallPlan } from '@/components/paywall/RoundFitPaywall';
 import { hasActiveUserSession, useAuth } from '@/context/auth-context';
 import { useSubscription } from '@/context/subscription-context';
+import { describeDiagnostics } from '@/hooks/use-pro-plans';
 import { annualPerMonth, savingsBadge } from '@/utils/storekit-pricing';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePostHog } from 'posthog-react-native';
@@ -16,6 +17,7 @@ export default function HardPaywallScreen() {
   const posthog = usePostHog();
   const { status: authStatus, user } = useAuth();
   const {
+    isPremium,
     plansStatus,
     plans,
     annualTrialEligible,
@@ -44,10 +46,15 @@ export default function HardPaywallScreen() {
   // Report the real reason plans failed to load; release builds have no console.
   useEffect(() => {
     if (!plansError) return;
+    const d = plansError.diagnostics;
     posthog.capture('paywall_offerings_failed', {
       store: 'storekit',
       code: plansError.code,
       message: plansError.message,
+      connected: d?.connected ?? null,
+      storefront: d?.storefront ?? null,
+      raw_count: d?.rawCount ?? null,
+      raw_products: d?.rawSummary?.join(', ') ?? null,
     });
   }, [plansError, posthog]);
 
@@ -129,7 +136,11 @@ export default function HardPaywallScreen() {
 
   const plansReady = plansStatus === 'ready';
 
-  const errorDetail = plansError ? ` (code ${plansError.code})` : '';
+  const diag = describeDiagnostics(plansError?.diagnostics);
+  const errorDetail = plansError ? ` (code ${plansError.code}${diag ? `, ${diag}` : ''})` : '';
+  // The paywall no longer closes itself for subscribers (see app/_layout.tsx);
+  // it says so and leaves closing to the user.
+  const subscribedMessage = isPremium ? 'You already have RoundFit Pro. Tap × to close.' : null;
   const unavailableMessage =
     plansStatus === 'disabled'
       ? 'Subscriptions are unavailable on this device.'
@@ -148,7 +159,7 @@ export default function HardPaywallScreen() {
       annualHasTrial={annualTrialEligible}
       purchasing={purchasing}
       purchaseDisabled={!plansReady}
-      message={message ?? unavailableMessage}
+      message={message ?? subscribedMessage ?? unavailableMessage}
       onClose={proceed}
       onContinue={(plan) => void handlePurchase(plan)}
       onRestore={() => void handleRestore()}

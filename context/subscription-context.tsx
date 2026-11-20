@@ -42,7 +42,7 @@ import { AppState, type AppStateStatus, Platform } from "react-native";
 
 import { PRO_PRODUCT_IDS } from "@/constants/subscription";
 import { hasActiveUserSession, useAuth } from "@/context/auth-context";
-import { useProPlans, type ProPlansStatus } from "@/hooks/use-pro-plans";
+import { useProPlans, type ProPlansError, type ProPlansStatus } from "@/hooks/use-pro-plans";
 import { connectStore, type ProPlan, type ProPlans } from "@/lib/storekit";
 import { apiFetch } from "@/utils/api";
 import {
@@ -97,10 +97,8 @@ export interface SubscriptionValue {
   refresh: () => Promise<void>;
 }
 
-export interface OfferingsError {
-  code: string;
-  message: string;
-}
+/** Why the plans fetch produced nothing, including what the store reported. */
+export type OfferingsError = ProPlansError;
 
 const PRO_IDS: readonly string[] = Object.values(PRO_PRODUCT_IDS);
 
