@@ -20,7 +20,6 @@ export type OnboardingDraft = {
   cyclePhase: string | null;
   lifeStage: string | null;
   unit: 'metric' | 'imperial';
-  healthChoice: 'connect' | 'skip' | null;
   name: string;
 };
 
@@ -40,7 +39,6 @@ const INITIAL_DRAFT: OnboardingDraft = {
   cyclePhase: null,
   lifeStage: null,
   unit: 'imperial',
-  healthChoice: null,
   name: '',
 };
 

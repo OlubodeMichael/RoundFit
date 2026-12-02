@@ -1,5 +1,5 @@
 import {
-  View, Text, StyleSheet, TouchableOpacity, Animated, Alert,
+  View, Text, StyleSheet, Animated, Alert,
   Easing, Platform, Image, useWindowDimensions,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -95,17 +95,25 @@ export default function HealthConnectScreen() {
   const handleConnect = async () => {
     if (isConnecting) return;
 
+    // App Review 5.1.1(iv): this screen must always lead on to the system
+    // permission request, never offer a way around it. When HealthKit cannot
+    // be reached at all, explain and continue onboarding so nobody is stuck.
     if (expoGo) {
       Alert.alert(
         'Apple Health needs a development build',
         'Open RoundFit from its installed development build to grant Health permissions.',
+        [{ text: 'OK', onPress: goToName }],
       );
       return;
     }
 
     const healthKit = getHealthKitModule();
     if (!healthKit) {
-      Alert.alert('Apple Health unavailable', 'Apple Health could not be opened on this device.');
+      Alert.alert(
+        'Apple Health unavailable',
+        'Apple Health could not be opened on this device.',
+        [{ text: 'OK', onPress: goToName }],
+      );
       return;
     }
 
@@ -116,29 +124,32 @@ export default function HealthConnectScreen() {
         : await healthKit.isHealthDataAvailableAsync();
 
       if (!available) {
-        Alert.alert('Apple Health unavailable', 'Apple Health is not available on this device.');
-        return;
-      }
-
-      const completed = await healthKit.requestAuthorization({
-        toRead: HEALTHKIT_READ_IDENTIFIERS,
-      });
-
-      if (!completed) {
         Alert.alert(
-          'Permission not completed',
-          'Grant access in Health → Sharing → Apps → RoundFit, or tap Skip to continue without connecting.',
+          'Apple Health unavailable',
+          'Apple Health is not available on this device.',
+          [{ text: 'OK', onPress: goToName }],
         );
         return;
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-      await AsyncStorage.setItem('@roundfit/health_connected', 'true');
+      // The user allows or declines inside Apple's sheet. HealthKit never
+      // reveals a read denial, so onboarding continues whatever they chose.
+      const completed = await healthKit.requestAuthorization({
+        toRead: HEALTHKIT_READ_IDENTIFIERS,
+      });
+
+      if (completed) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+        await AsyncStorage.setItem('@roundfit/health_connected', 'true');
+      }
       goToName();
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Please try again.';
-      Alert.alert('Could not connect Apple Health', message);
+    } catch {
+      Alert.alert(
+        'Could not connect Apple Health',
+        'You can turn it on any time in Settings → Health → Data Access & Devices → RoundFit.',
+        [{ text: 'OK', onPress: goToName }],
+      );
     } finally {
       setIsConnecting(false);
     }
@@ -227,9 +238,6 @@ export default function HealthConnectScreen() {
           disabled={isConnecting}
           onPress={handleConnect}
         />
-        <TouchableOpacity style={s.ctaSkip} activeOpacity={0.6} onPress={goToName}>
-          <Text style={s.ctaSkipText}>Skip</Text>
-        </TouchableOpacity>
       </Animated.View>
     </View>
   );
@@ -296,6 +304,4 @@ const s = StyleSheet.create({
   ctaBlock:       { gap: 4, paddingHorizontal: 28 },
   ctaPrimary:     { backgroundColor: '#111111', borderRadius: 16, paddingVertical: 18, alignItems: 'center' },
   ctaPrimaryText: { color: '#FFF', fontSize: 16, fontWeight: '800', letterSpacing: 0.2 },
-  ctaSkip:        { alignItems: 'center', paddingVertical: 10 },
-  ctaSkipText:    { fontSize: 14, fontWeight: '500', color: '#888888' },
 });

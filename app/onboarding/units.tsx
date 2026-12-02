@@ -131,7 +131,7 @@ export default function UnitsScreen() {
       <PrimaryCTA
         label="Continue"
         onPress={() => router.push({
-          pathname: '/onboarding/health-choice',
+          pathname: '/onboarding/health-connect',
           params: { ...params, unit },
         })}
       />

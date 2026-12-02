@@ -22,7 +22,7 @@ module.exports = {
       // Bump with `npm run version:bump` — it syncs the watch app, watch
       // widget and Live Activity extension too, which App Store Connect
       // requires to carry identical versions to the host app.
-      buildNumber: "28",
+      buildNumber: "29",
       supportsTablet: false,
       infoPlist: {
         NSHealthShareUsageDescription:

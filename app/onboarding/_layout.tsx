@@ -47,10 +47,6 @@ export default function OnboardingLayout() {
       step: extendedPath ? 9 : 6,
       total,
     },
-    '/onboarding/health-choice': {
-      step: extendedPath ? 10 : 7,
-      total,
-    },
     '/onboarding/health-connect': {
       step: extendedPath ? 10 : 7,
       total,
