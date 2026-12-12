@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -144,7 +145,7 @@ export function PlanBuilder({ onDone }: { onDone: () => void }) {
   const introY = intro.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
 
   return (
-    <View style={[s.root, { paddingTop: insets.top + (compact ? 12 : 28) }]}>
+    <OnboardingScroll style={[s.root, { paddingTop: insets.top + (compact ? 12 : 28) }]}>
       <Animated.View style={[s.content, { opacity: fadeOut }]}>
         {/* Ring */}
         <Animated.View style={[s.ringWrap, { opacity: intro, transform: [{ translateY: introY }] }]}>
@@ -226,7 +227,7 @@ export function PlanBuilder({ onDone }: { onDone: () => void }) {
           ))}
         </View>
       </Animated.View>
-    </View>
+    </OnboardingScroll>
   );
 }
 

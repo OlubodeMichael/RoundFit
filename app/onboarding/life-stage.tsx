@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
 import { Redirect, useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -45,7 +46,7 @@ export default function LifeStageScreen() {
   if (!CYCLE_ENABLED) return <Redirect href="/onboarding" />;
 
   return (
-    <View style={[s.root, { backgroundColor: bg }]}>
+    <OnboardingScroll style={[s.root, { backgroundColor: bg }]}>
 
       <Animated.View style={{ opacity: fade, transform: [{ translateY: slideY }] }}>
         <OnboardingQuestion before="Which " emphasis="life stage" after=" fits you best?" />
@@ -68,7 +69,7 @@ export default function LifeStageScreen() {
           params: { ...params, lifeStage: selected! },
         })}
       />
-    </View>
+    </OnboardingScroll>
   );
 }
 

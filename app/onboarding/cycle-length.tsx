@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
 import { Redirect, useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -42,7 +43,7 @@ export default function CycleLengthScreen() {
   if (!CYCLE_ENABLED) return <Redirect href="/onboarding" />;
 
   return (
-    <View style={[s.root, { backgroundColor: bg }]}>
+    <OnboardingScroll style={[s.root, { backgroundColor: bg }]}>
 
       <Animated.View style={[s.body, { opacity: fade, transform: [{ translateY: slideY }] }]}>
         <OnboardingQuestion before="How long is your " emphasis="typical cycle" after="?" />
@@ -74,7 +75,7 @@ export default function CycleLengthScreen() {
           params: { ...params, cycleLength: String(days) },
         })}
       />
-    </View>
+    </OnboardingScroll>
   );
 }
 

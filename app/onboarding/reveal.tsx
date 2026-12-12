@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import { calculateNutritionPlan } from '@/utils/nutrition';
 import {
   mapOnboardingActivity,
@@ -329,7 +330,7 @@ export default function RevealScreen() {
   const goalLabelShort = caloricDelta > 0 ? 'ADDED' : caloricDelta < 0 ? 'CUT' : 'CHANGE';
 
   return (
-    <View style={[s.root, { paddingTop: insets.top + (compact ? 6 : 12) }]}>
+    <OnboardingScroll style={[s.root, { paddingTop: insets.top + (compact ? 6 : 12) }]}>
       <View style={[s.content, compact && s.contentCompact]}>
         {/* ── Status row ───────────────────────────────────── */}
         <Animated.View style={[s.topRow, { opacity: topFade }]}>
@@ -460,7 +461,7 @@ export default function RevealScreen() {
                 : 'Continue'}
         />
       </Animated.View>
-    </View>
+    </OnboardingScroll>
   );
 }
 

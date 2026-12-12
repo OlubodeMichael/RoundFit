@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import {
   View, StyleSheet, TextInput,
   Animated, KeyboardAvoidingView, Platform, Easing,
@@ -58,6 +59,7 @@ export default function NameScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {/* Tapping anywhere outside the field closes the keyboard. The field and the
           Continue button still handle their own taps. */}
+      <OnboardingScroll style={{ backgroundColor: bg }}>
       <Pressable style={[s.root, { backgroundColor: bg }]} onPress={Keyboard.dismiss} accessible={false}>
 
         <View style={{ flex: 1 }}>
@@ -110,6 +112,7 @@ export default function NameScreen() {
           onPress={() => router.push({ pathname: '/onboarding/sources', params: { ...params, name: name.trim() } })}
         />
       </Pressable>
+      </OnboardingScroll>
     </KeyboardAvoidingView>
   );
 }

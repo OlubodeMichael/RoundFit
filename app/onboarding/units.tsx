@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -59,7 +60,7 @@ export default function UnitsScreen() {
   ];
 
   return (
-    <View style={s.root}>
+    <OnboardingScroll style={s.root}>
 
       <View style={{ flex: 1 }}>
       <Animated.View style={{ opacity: fade, transform: [{ translateY: slideY }] }}>
@@ -135,7 +136,7 @@ export default function UnitsScreen() {
           params: { ...params, unit },
         })}
       />
-    </View>
+    </OnboardingScroll>
   );
 }
 

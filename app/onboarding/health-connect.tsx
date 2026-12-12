@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import {
   View, Text, StyleSheet, Animated, Alert,
   Easing, Platform, Image, useWindowDimensions,
@@ -157,7 +158,7 @@ export default function HealthConnectScreen() {
 
 
   return (
-    <View style={s.root}>
+    <OnboardingScroll style={s.root}>
 
       {/* ── Hero illustration ───────────────────────────────────────────────── */}
       <Animated.View style={[{ height: HERO_H }, s.hero, {
@@ -239,7 +240,7 @@ export default function HealthConnectScreen() {
           onPress={handleConnect}
         />
       </Animated.View>
-    </View>
+    </OnboardingScroll>
   );
 }
 

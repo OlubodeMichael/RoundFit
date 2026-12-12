@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -46,7 +47,7 @@ export default function AgeSexScreen() {
   };
 
   return (
-    <View style={s.root}>
+    <OnboardingScroll style={s.root}>
       <View style={s.content}>
         <Animated.View style={[s.body, { opacity: fade, transform: [{ translateY: slideY }] }]}>
           <View>
@@ -158,7 +159,7 @@ export default function AgeSexScreen() {
           params: { age: String(age), sex },
         })}
       />
-    </View>
+    </OnboardingScroll>
   );
 }
 

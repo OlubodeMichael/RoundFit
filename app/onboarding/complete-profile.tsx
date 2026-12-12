@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import {
   View,
   Text,
@@ -105,7 +106,7 @@ export default function CompleteProfileScreen() {
   }, [status, user, router]);
 
   return (
-    <View
+    <OnboardingScroll
       style={[
         s.root,
         { paddingTop: insets.top + 8 },
@@ -164,7 +165,7 @@ export default function CompleteProfileScreen() {
           }
         />
       </Animated.View>
-    </View>
+    </OnboardingScroll>
   );
 }
 

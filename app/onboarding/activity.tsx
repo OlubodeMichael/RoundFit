@@ -1,3 +1,4 @@
+import { OnboardingScroll } from '@/components/onboarding/onboarding-scroll';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -43,7 +44,7 @@ export default function ActivityScreen() {
   const canContinue = selected !== null;
 
   return (
-    <View style={[s.root, { backgroundColor: bg }]}>
+    <OnboardingScroll style={[s.root, { backgroundColor: bg }]}>
 
       <View style={{ flex: 1 }}>
       <Animated.View style={[{ opacity: fade, transform: [{ translateY: slideY }] }]}>
@@ -103,7 +104,7 @@ export default function ActivityScreen() {
           params: { ...params, activity: selected! },
         })}
       />
-    </View>
+    </OnboardingScroll>
   );
 }
 
