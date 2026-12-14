@@ -30,8 +30,8 @@ import {
 } from "expo-router";
 import { routeForNotificationScreen } from "@/utils/notification-routes";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, StyleSheet, useColorScheme, View } from "react-native";
 
 import { configureForegroundBehaviour, setupNotificationChannel } from "@/utils/notifications";
 import { PostHogProvider } from "posthog-react-native";
@@ -43,7 +43,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ToastProvider } from "@/components/ui/Toast";
 import { AuthProvider, hasActiveUserSession } from "@/context/auth-context";
 import { SubscriptionProvider, useSubscriptionOptional } from "@/context/subscription-context";
-import { PAYWALL_ENABLED } from "@/constants/subscription";
 import {
   consumeSignupPaywall,
   isAwaitingSignupPaywall,
@@ -78,6 +77,30 @@ import { useAuth } from "@/hooks/use-auth";
 import { useDailyInsightNotification } from "@/hooks/use-daily-insight-notification";
 import { useOtaUpdates } from "@/hooks/use-ota-updates";
 import { useTheme } from "@/hooks/use-theme";
+
+/**
+ * JS copy of the native launch screen (expo-splash-screen config in
+ * app.config.js: 200pt logo, #000000 dark / #ffffff light). Shown whenever the
+ * app is still on its initial cold-start load, so that delay shows the logo
+ * rather than a blank screen and the handoff from the native splash is
+ * invisible. Later loading moments keep the plain themed overlay. Keep it in sync with that
+ * config; it follows the system scheme because the native splash does.
+ */
+function LaunchLogo({ style }: { style?: object }) {
+  const isDark = useColorScheme() === "dark";
+  return (
+    <View
+      style={[styles.launch, { backgroundColor: isDark ? "#000000" : "#ffffff" }, style]}
+      pointerEvents="auto"
+    >
+      <Image
+        source={require("../assets/icons/splash-icon-dark.png")}
+        style={styles.launchLogo}
+        resizeMode="contain"
+      />
+    </View>
+  );
+}
 
 export const unstable_settings = {
   initialRouteName: "auth",
@@ -213,16 +236,20 @@ function AppNavigator() {
     status === "loading" ||
     (status === "needs-profile" && top !== "onboarding") ||
     (status === "authenticated" && top === "auth" && !passwordScreen) ||
-    // Hold the splash while RevenueCat's customerInfo resolves, so a paying user
-    // cold-starting never sees a flash of the paywall before the gate settles.
-    (PAYWALL_ENABLED &&
-      status === "authenticated" &&
-      (subscription?.status ?? "disabled") === "loading") ||
-    // Same reason, for the post-signup handoff: hold the splash rather than
-    // flash the home screen while the entitlement settles and the gate decides.
+    // Post-signup handoff only: hold the splash rather than flash the home
+    // screen while the entitlement settles and the gate decides. A returning
+    // user is not held on the StoreKit check (it took ~4s of blank screen on
+    // cold start); Pro surfaces wait on `useProAccess().ready` themselves.
     (isAwaitingSignupPaywall() &&
       status === "authenticated" &&
       (subscription?.status ?? "disabled") === "loading");
+
+  // True once the first screen has been revealed after launch. From then on the
+  // overlay is the plain themed background, not the launch logo.
+  const [launched, setLaunched] = useState(false);
+  useEffect(() => {
+    if (navigatorReady && !showAuthSplash) setLaunched(true);
+  }, [navigatorReady, showAuthSplash]);
 
   return (
     <NavThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
@@ -258,15 +285,18 @@ function AppNavigator() {
             options={{ animation: "slide_from_right" }}
           />
         </Stack>
-        {showAuthSplash && (
-          <View
-            style={[
-              styles.authSplash,
-              { backgroundColor: isDark ? "#0A0B0F" : "#FAFAF8" },
-            ]}
-            pointerEvents="auto"
-          />
-        )}
+        {showAuthSplash &&
+          (launched ? (
+            <View
+              style={[
+                styles.authSplash,
+                { backgroundColor: isDark ? "#0A0B0F" : "#FAFAF8" },
+              ]}
+              pointerEvents="auto"
+            />
+          ) : (
+            <LaunchLogo style={styles.authSplash} />
+          ))}
       </View>
       <StatusBar style={isDark ? "light" : "dark"} />
     </NavThemeProvider>
@@ -296,7 +326,7 @@ export default function RootLayout() {
     // nothing to configure here while RevenueCat is paused. STOREKIT2_PLAN.md §2.5.
   }, []);
 
-  if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: '#FAFAF8' }} />;
+  if (!fontsLoaded) return <LaunchLogo />;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -360,4 +390,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     zIndex: 1000,
   },
+  launch: { flex: 1, alignItems: "center", justifyContent: "center" },
+  launchLogo: { width: 200, height: 200 },
 });
