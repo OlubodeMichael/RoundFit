@@ -4,7 +4,7 @@ import { CalorieBudgetCard } from "@/components/home/CalorieBudgetCard";
 import { DailyBudgetMetricsRow } from "@/components/home/DailyBudgetMetricsRow";
 import { InsightCard } from "@/components/home/InsightCard";
 import { HydrationCard } from "@/components/home/HydrationCard";
-import { MacrosCard, type MacroItem } from "@/components/home/MacrosCard";
+import type { MacroItem } from "@/components/home/MacrosCard";
 import { MealsCard } from "@/components/home/MealsCard";
 import { ReadinessWidget } from "@/components/home/ReadinessWidget";
 import { WorkoutCard } from "@/components/home/WorkoutCard";
@@ -752,6 +752,7 @@ export default function HomeScreen() {
             eaten={totalCalories}
             goal={mealGoal}
             remaining={remaining}
+            macros={macros}
           />
           <DailyBudgetMetricsRow
             P={P}
@@ -766,7 +767,6 @@ export default function HomeScreen() {
           {isToday && (
             <InsightCard P={P} delay={320} onPress={handleInsightPress} />
           )}
-          <MacrosCard P={P} delay={360} macros={macros} />
           {isToday && (
             <HydrationCard
               P={P}

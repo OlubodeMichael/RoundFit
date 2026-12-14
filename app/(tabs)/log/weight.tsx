@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -12,26 +10,19 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { AnimatedCard, PrimaryButton, usePalette } from '@/lib/log-theme';
+import { PrimaryButton, usePalette } from '@/lib/log-theme';
 import { GradientCard } from '@/components/ui/GradientCard';
 import { useToast } from '@/components/ui/Toast';
 import { useWeight } from '@/hooks/use-weight';
 import { useProfile } from '@/hooks/use-profile';
 import { useUnits } from '@/hooks/use-units';
 import { WeightTrendChart } from '@/components/weight/WeightTrendChart';
+import { WeighInSheet } from '@/components/weight/WeighInSheet';
+import type { WeightEntry } from '@/context/weight-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { usePostHog } from 'posthog-react-native';
 
 type Unit = 'lb' | 'kg';
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function convert(val: number, from: Unit, to: Unit): number {
-  if (from === to) return val;
-  return from === 'lb' ? val / 2.20462 : val * 2.20462;
-}
-function deltaColor(P: ReturnType<typeof usePalette>, d: number): string {
-  if (d === 0) return P.textDim;
-  return d < 0 ? P.protein : P.carbs;
-}
 
 // ── Screen ───────────────────────────────────────────────────────────────────
 export default function WeightLogScreen() {
@@ -44,62 +35,107 @@ export default function WeightLogScreen() {
   const { profile, updateProfile } = useProfile();
   const { weightUnit, toDisplayWeight, toKg } = useUnits();
 
-  const defaultUnit: Unit = weightUnit;
-  const latestWeightKg    = latest?.weight_kg ?? profile?.weightKg ?? null;
-  const initialValue      = latestWeightKg === null
-    ? '' : toDisplayWeight(latestWeightKg).toFixed(1);
+  const unit: Unit = weightUnit;
+  const [sheetOpen, setSheetOpen] = useState(false);
 
-  const [unit,   setUnit]   = useState<Unit>(defaultUnit);
-  const [value,  setValue]  = useState(initialValue);
-  const [saving, setSaving] = useState(false);
+  // Onboarding weight, kept as the chart's first point. Logging overwrites the
+  // profile weight, so it is saved locally right before the first weigh-in.
+  const baselineKey = profile?.id ? `@roundfit/weight_baseline:${profile.id}` : null;
+  const [baseline, setBaseline] = useState<WeightEntry | null>(null);
+  useEffect(() => {
+    if (!baselineKey) return;
+    let cancelled = false;
+    void AsyncStorage.getItem(baselineKey).then((raw) => {
+      if (cancelled || !raw) return;
+      try {
+        setBaseline(JSON.parse(raw) as WeightEntry);
+      } catch {
+        // ignore a corrupt value
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [baselineKey]);
+
+  // Before any log, show the onboarding weight as the first dot.
+  const chartBaseline: WeightEntry | null =
+    baseline ??
+    (entries.length === 0 && profile?.weightKg
+      ? { id: 'onboarding-baseline', weight_kg: profile.weightKg, logged_at: profile.createdAt ?? new Date().toISOString() }
+      : null);
+
+  // Up / down trend from where they started (onboarding weight) to now.
+  const oldestEntry = entries.length ? entries[entries.length - 1] : null;
+  const startEntry =
+    chartBaseline && (!oldestEntry || chartBaseline.logged_at < oldestEntry.logged_at)
+      ? chartBaseline
+      : oldestEntry;
+  const trend = (() => {
+    if (!latest || !startEntry || startEntry === latest) return null;
+    const d = toDisplayWeight(latest.weight_kg) - toDisplayWeight(startEntry.weight_kg);
+    const flatBand = unit === 'lb' ? 0.5 : 0.2;
+    const dir: 'down' | 'up' | 'flat' = Math.abs(d) < flatBand ? 'flat' : d < 0 ? 'down' : 'up';
+    // Colour is relative to the goal: down is good when losing, up when building.
+    const goal = profile?.goal;
+    const good =
+      (goal === 'lose_weight' && dir === 'down') ||
+      (goal === 'build_muscle' && dir === 'up') ||
+      ((goal === 'maintain' || goal === 'boost_energy') && dir === 'flat');
+    const bad =
+      (goal === 'lose_weight' && dir === 'up') || (goal === 'build_muscle' && dir === 'down');
+    return {
+      dir,
+      text:
+        dir === 'flat'
+          ? 'Holding steady since you started'
+          : `Trending ${dir} · ${Math.abs(d).toFixed(1)} ${unit} since you started`,
+      color: good ? P.protein : bad ? P.calories : P.textDim,
+    };
+  })();
+
+  const saveBaselineIfFirst = async () => {
+    if (!baselineKey || baseline || entries.length > 0 || !profile?.weightKg) return;
+    const b: WeightEntry = {
+      id: 'onboarding-baseline',
+      weight_kg: profile.weightKg,
+      logged_at: profile.createdAt ?? new Date().toISOString(),
+    };
+    setBaseline(b);
+    try {
+      await AsyncStorage.setItem(baselineKey, JSON.stringify(b));
+    } catch {
+      // chart just won't show the baseline next launch
+    }
+  };
+
+  // Latest logged weight, else the onboarding/profile weight.
+  const currentKg = latest?.weight_kg ?? profile?.weightKg ?? null;
+  const currentLabel = latest ? 'Current weight' : 'Starting weight';
+  const since = latest
+    ? new Date(latest.logged_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    : null;
 
   useEffect(() => { void refresh({ limit: 366 }); }, [refresh]);
 
-  useEffect(() => {
-    setUnit(defaultUnit);
-    if (latestWeightKg === null) { setValue(''); return; }
-    setValue(toDisplayWeight(latestWeightKg).toFixed(1));
-  }, [defaultUnit, latestWeightKg, toDisplayWeight]);
-
-  const numeric  = useMemo(() => parseFloat(value), [value]);
-  const previous = useMemo(
-    () => (latestWeightKg === null ? null : convert(latestWeightKg, 'kg', unit)),
-    [latestWeightKg, unit],
-  );
-  const delta = useMemo(() => {
-    if (!Number.isFinite(numeric) || previous === null) return null;
-    return numeric - previous;
-  }, [numeric, previous]);
-
-  const switchUnit = (u: Unit) => {
-    if (u === unit) return;
-    const parsed = parseFloat(value);
-    if (Number.isFinite(parsed)) setValue(convert(parsed, unit, u).toFixed(1));
-    setUnit(u);
-  };
-
-  const nudge = (step: number) => {
-    const curr = parseFloat(value);
-    if (!Number.isFinite(curr)) return;
-    setValue(Math.max(0, curr + step).toFixed(1));
-  };
-
-  const handleSave = async () => {
-    if (!Number.isFinite(numeric) || numeric <= 0) {
-      toast.warning('Invalid weight', 'Enter a positive number.');
-      return;
+  const handleLog = async (value: number, u: Unit): Promise<boolean> => {
+    if (!Number.isFinite(value) || value <= 0) {
+      toast.warning('Invalid weight', 'Pick a weight above zero.');
+      return false;
     }
-    const kg = toKg(numeric, unit);
-    setSaving(true);
+    const kg = toKg(value, u);
+    const prevKg = latest?.weight_kg ?? null;
     try {
-      await logWeight(kg, unit === 'lb' ? 'imperial' : 'metric');
+      await saveBaselineIfFirst();
+      await logWeight(kg, u === 'lb' ? 'imperial' : 'metric');
       await updateProfile({ weightKg: kg });
       posthog.capture('weight_logged', {
-        value_kg: kg, unit,
-        delta_kg: delta !== null ? (unit === 'lb' ? delta / 2.20462 : delta) : null,
+        value_kg: kg,
+        unit: u,
+        delta_kg: prevKg !== null ? kg - prevKg : null,
       });
-      toast.success('Saved', `${numeric.toFixed(1)} ${unit}`);
-      router.back();
+      // The sheet shows its own "Saved" state and closes itself.
+      return true;
     } catch (err) {
       toast.error('Could not save', 'Please try again.');
       const e = err instanceof Error ? err : new Error(String(err));
@@ -107,8 +143,7 @@ export default function WeightLogScreen() {
         $exception_list: [{ type: e.name, value: e.message, stacktrace: { type: 'raw', frames: e.stack ?? '' } }],
         $exception_source: 'weight_logged',
       });
-    } finally {
-      setSaving(false);
+      return false;
     }
   };
 
@@ -134,22 +169,6 @@ export default function WeightLogScreen() {
           </Text>
         </View>
 
-        <View style={[styles.unitToggle, { backgroundColor: P.sunken, borderColor: P.cardEdge }]}>
-          {(['lb', 'kg'] as Unit[]).map((u) => {
-            const active = u === unit;
-            return (
-              <Pressable
-                key={u}
-                onPress={() => switchUnit(u)}
-                style={[styles.unitBtn, active && { backgroundColor: acc }]}
-              >
-                <Text style={[styles.unitText, { color: active ? '#fff' : P.textDim }]}>
-                  {u.toUpperCase()}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
       </View>
 
       <ScrollView
@@ -166,6 +185,27 @@ export default function WeightLogScreen() {
           style={{ marginTop: 4 }}
           contentStyle={{ padding: 24, borderRadius: 24 }}
         >
+          <View style={styles.currentBlock}>
+            <Text style={[styles.currentLabel, { color: P.textDim }]}>{currentLabel}</Text>
+            <Text style={[styles.currentValue, { color: P.text }]}>
+              {currentKg !== null ? toDisplayWeight(currentKg).toFixed(1) : '0.0'}
+              <Text style={[styles.currentUnit, { color: P.textFaint }]}> {unit}</Text>
+            </Text>
+            <Text style={[styles.currentMeta, { color: P.textFaint }]}>
+              {since ? `Logged ${since}` : 'From your profile. Log a weigh-in to start your trend.'}
+            </Text>
+            {trend ? (
+              <View style={[styles.trendPill, { backgroundColor: `${trend.color}1F` }]}>
+                <Ionicons
+                  name={trend.dir === 'down' ? 'trending-down' : trend.dir === 'up' ? 'trending-up' : 'remove'}
+                  size={15}
+                  color={trend.color}
+                />
+                <Text style={[styles.trendText, { color: trend.color }]}>{trend.text}</Text>
+              </View>
+            ) : null}
+          </View>
+
           <View style={styles.cardLabelRow}>
             <View style={[styles.labelPuck, { backgroundColor: acc + '22' }]}>
               <Ionicons name="trending-up-outline" size={13} color={acc} />
@@ -173,120 +213,28 @@ export default function WeightLogScreen() {
             <Text style={[styles.cardLabel, { color: P.textFaint }]}>WEIGHT TREND</Text>
           </View>
 
-          <WeightTrendChart entries={entries} accent={acc} palette={P} />
+          <WeightTrendChart entries={entries} accent={acc} palette={P} baseline={chartBaseline} unit={unit} />
         </GradientCard>
 
-        {/* ── Current weight input ─────────────────────────────────── */}
-        <AnimatedCard delay={120} padding={0} style={{ overflow: 'hidden', marginTop: 12 }}>
-          <View style={[styles.stripe, { backgroundColor: acc }]} />
-          <View style={{ padding: 24 }}>
-            <View style={styles.cardLabelRow}>
-              <View style={[styles.labelPuck, { backgroundColor: acc + '22' }]}>
-                <Ionicons name="scale-outline" size={13} color={acc} />
-              </View>
-              <Text style={[styles.cardLabel, { color: P.textFaint }]}>CURRENT WEIGHT</Text>
-            </View>
-
-            <View style={styles.inputRow}>
-              <TextInput
-                value={value}
-                onChangeText={(t) =>
-                  setValue(t.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))
-                }
-                keyboardType="decimal-pad"
-                selectionColor={acc}
-                style={[styles.bigInput, { color: value ? P.text : P.textFaint }]}
-                placeholder="—"
-                placeholderTextColor={P.textFaint}
-                maxLength={6}
-              />
-              <Text style={[styles.bigUnit, { color: acc }]}>{unit}</Text>
-            </View>
-
-            <View style={[styles.divider, { backgroundColor: P.hair }]} />
-
-            <View style={{ gap: 10 }}>
-              {delta !== null ? (
-                <View style={[styles.deltaPill, { backgroundColor: deltaColor(P, delta) + '1A' }]}>
-                  <Ionicons
-                    name={delta === 0 ? 'remove' : delta < 0 ? 'trending-down' : 'trending-up'}
-                    size={13}
-                    color={deltaColor(P, delta)}
-                  />
-                  <Text style={[styles.deltaText, { color: deltaColor(P, delta) }]}>
-                    {delta === 0
-                      ? 'No change from last entry'
-                      : `${Math.abs(delta).toFixed(1)} ${unit} ${delta < 0 ? 'down' : 'up'} from last`}
-                  </Text>
-                </View>
-              ) : (
-                <View style={[styles.deltaPill, { backgroundColor: P.sunken }]}>
-                  <Ionicons name="add-circle-outline" size={13} color={P.textFaint} />
-                  <Text style={[styles.deltaText, { color: P.textFaint }]}>
-                    First entry — establishing your baseline
-                  </Text>
-                </View>
-              )}
-              {previous !== null && (
-                <Text style={[styles.prevText, { color: P.textFaint }]}>
-                  Previous: {previous.toFixed(1)} {unit}
-                </Text>
-              )}
-            </View>
-          </View>
-        </AnimatedCard>
-
-        {/* ── Fine tune ───────────────────────────────────────────── */}
-        <View style={{ marginTop: 12 }}>
-          <AnimatedCard delay={180}>
-            <Text style={[styles.sectionLabel, { color: P.textFaint }]}>FINE TUNE</Text>
-            <View style={styles.stepRow}>
-              <View style={styles.stepGroup}>
-                {[-1, -0.1].map((step) => (
-                  <Pressable
-                    key={step}
-                    onPress={() => nudge(step)}
-                    style={({ pressed }) => [
-                      styles.stepBtn,
-                      { backgroundColor: P.sunken, borderColor: P.cardEdge },
-                      pressed && { opacity: 0.6 },
-                    ]}
-                  >
-                    <Text style={[styles.stepText, { color: P.textDim }]}>{step}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={[styles.stepSep, { backgroundColor: P.hair }]} />
-              <View style={styles.stepGroup}>
-                {[0.1, 1].map((step) => (
-                  <Pressable
-                    key={step}
-                    onPress={() => nudge(step)}
-                    style={({ pressed }) => [
-                      styles.stepBtn,
-                      { backgroundColor: acc + '15', borderColor: acc + '30' },
-                      pressed && { opacity: 0.6 },
-                    ]}
-                  >
-                    <Text style={[styles.stepText, { color: acc }]}>+{step}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          </AnimatedCard>
-        </View>
-
-        {/* ── Save ────────────────────────────────────────────────── */}
-        <View style={{ marginTop: 22 }}>
+        <View style={{ marginTop: 16 }}>
           <PrimaryButton
-            label="Save Weight"
-            icon="checkmark"
-            onPress={handleSave}
-            loading={saving}
+            label="Log today's weight"
+            icon="add"
+            onPress={() => setSheetOpen(true)}
             accent={acc}
           />
         </View>
       </ScrollView>
+
+      <WeighInSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onLog={handleLog}
+        unit={unit}
+        entries={entries}
+        fallbackKg={profile?.weightKg ?? null}
+        start={chartBaseline ?? (entries.length ? entries[entries.length - 1] : null)}
+      />
     </View>
   );
 }
@@ -305,13 +253,29 @@ const styles = StyleSheet.create({
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 2 },
   title:   { fontSize: 24, fontWeight: '800', letterSpacing: -0.6 },
 
-  unitToggle: {
-    flexDirection: 'row', padding: 3, borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth, gap: 3,
-  },
-  unitBtn:  { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 9 },
-  unitText: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
 
+  currentBlock: { marginBottom: 20 },
+  currentLabel: { fontSize: 13, fontWeight: '600' },
+  currentValue: {
+    fontFamily: 'BarlowCondensed_800ExtraBold',
+    fontSize: 52,
+    lineHeight: 58,
+    letterSpacing: -0.8,
+    fontVariant: ['tabular-nums'],
+  },
+  currentUnit: { fontFamily: undefined, fontSize: 18, fontWeight: '600', letterSpacing: 0 },
+  currentMeta: { fontSize: 13, fontWeight: '500' },
+  trendPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginTop: 10,
+  },
+  trendText: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   cardLabelRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16,
   },
@@ -321,28 +285,7 @@ const styles = StyleSheet.create({
   },
   cardLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1.6, flex: 1 },
 
-  stripe: { height: 3, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
 
-  inputRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 4 },
-  bigInput: { fontSize: 64, fontWeight: '800', letterSpacing: -3, padding: 0, minWidth: 140 },
-  bigUnit:  { fontSize: 22, fontWeight: '700', letterSpacing: 0.4, paddingBottom: 6 },
-  divider:  { height: StyleSheet.hairlineWidth, marginVertical: 18 },
 
-  deltaPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 9,
-    borderRadius: 10, alignSelf: 'flex-start',
-  },
-  deltaText: { fontSize: 12, fontWeight: '700', letterSpacing: -0.1 },
-  prevText:  { fontSize: 11, fontWeight: '600', letterSpacing: 0.1, marginLeft: 2 },
 
-  sectionLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1.4, marginBottom: 12 },
-  stepRow:      { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  stepGroup:    { flex: 1, flexDirection: 'row', gap: 6 },
-  stepSep:      { width: StyleSheet.hairlineWidth, height: 36 },
-  stepBtn: {
-    flex: 1, paddingVertical: 13, borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth, alignItems: 'center',
-  },
-  stepText: { fontSize: 13, fontWeight: '800', letterSpacing: -0.2 },
 });

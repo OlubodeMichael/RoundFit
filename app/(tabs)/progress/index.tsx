@@ -7,10 +7,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  DistanceMetricCard,
-  StepsMetricCard,
-} from '@/components/home/ActivityCard';
+import { StepsWeekCard } from '@/components/home/DailyBudgetMetricsRow';
 import { MirrorPromoCard } from '@/components/progress/MirrorPromoCard';
 import { MIRROR_ENABLED } from '@/constants/features';
 import { ProgressCaloriesCard } from '@/components/progress/ProgressCaloriesCard';
@@ -45,7 +42,6 @@ function buildWeekDates(todayStr: string): string[] {
 }
 
 const movementSectionStyles = StyleSheet.create({
-  metricsRow: { flexDirection: "row", gap: 10 },
   notConnected: {
     fontSize: 11,
     fontWeight: "500",
@@ -60,10 +56,7 @@ function StepsCard({ delay = 0 }: { delay?: number }) {
 
   return (
     <View>
-      <View style={movementSectionStyles.metricsRow}>
-        <StepsMetricCard P={P} delay={delay} data={today} />
-        <DistanceMetricCard P={P} delay={delay + 20} data={today} />
-      </View>
+      <StepsWeekCard P={P} delay={delay} data={today} />
       {!isConnected && (
         <Text
           style={[movementSectionStyles.notConnected, { color: P.textFaint }]}

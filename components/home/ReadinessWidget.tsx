@@ -167,10 +167,11 @@ export function ReadinessWidget({
     >
       <Pressable
         onPress={() =>
-          router.push({
-            pathname: "/(tabs)/progress/recovery",
-            params: returnTo != null ? { returnTo: String(returnTo) } : undefined,
-          })
+          // Outside the Progress tab (Home), open the root-level route so back
+          // returns to where the user came from instead of the Progress screen.
+          returnTo != null
+            ? router.push("/recovery" as Href)
+            : router.push("/(tabs)/progress/recovery")
         }
         accessibilityRole="button"
         accessibilityLabel={`Readiness score ${score}, ${headline}`}

@@ -284,6 +284,14 @@ function AppNavigator() {
             name="notifications"
             options={{ animation: "slide_from_right" }}
           />
+          <Stack.Screen
+            name="recovery"
+            options={{ animation: "slide_from_right" }}
+          />
+          <Stack.Screen
+            name="log-weight"
+            options={{ animation: "slide_from_right" }}
+          />
         </Stack>
         {showAuthSplash &&
           (launched ? (

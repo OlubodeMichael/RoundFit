@@ -10,7 +10,6 @@ import {
 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Easing,
@@ -29,6 +28,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSettingsPalette, type SettingsPalette } from '@/components/profile/settings-ui';
+import { SwipeToConfirm } from '@/components/ui/SwipeToConfirm';
 import {
   ACCOUNT_DELETION_REASONS,
   type AccountDeletionReason,
@@ -37,7 +37,7 @@ import {
 } from '@/types/account-deletion';
 
 /**
- * Two-step account deletion: why you are leaving, then an explicit confirm.
+ * Two-step account deletion: why you are leaving, then a swipe to confirm.
  *
  * Its own sheet rather than `AppModal`: the sheet is pinned to the bottom edge and
  * sized to its content, and it rises with the keyboard (its bottom sits on the
@@ -46,7 +46,6 @@ import {
  */
 
 const DANGER = '#EF4444';
-const CONFIRM_WORD = 'DELETE';
 
 export interface DeleteAccountModalProps {
   visible: boolean;
@@ -56,10 +55,10 @@ export interface DeleteAccountModalProps {
 
 type Step = 'reason' | 'confirm';
 
-const LOSSES: { icon: LucideIcon; label: string }[] = [
-  { icon: UserRound, label: 'Your profile, goals and settings' },
-  { icon: Activity, label: 'All food, workout, sleep and weight history' },
-  { icon: Sparkles, label: 'Insights, streaks and badges' },
+const LOSSES: { icon: LucideIcon; title: string; detail: string }[] = [
+  { icon: UserRound, title: 'Profile and goals', detail: 'Settings, targets and preferences' },
+  { icon: Activity, title: 'Your history', detail: 'Food, workouts, sleep and weight' },
+  { icon: Sparkles, title: 'Progress', detail: 'Insights, streaks and badges' },
 ];
 
 /** Keyboard height in screen points, animated with the keyboard itself. */
@@ -157,7 +156,6 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
   const [step, setStep] = useState<Step>('reason');
   const [reason, setReason] = useState<AccountDeletionReason | null>(null);
   const [details, setDetails] = useState('');
-  const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
 
   const slide = useRef(new Animated.Value(screenH)).current;
@@ -184,7 +182,6 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
         setStep('reason');
         setReason(null);
         setDetails('');
-        setConfirmText('');
         setDeleting(false);
       });
     }
@@ -192,8 +189,7 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
 
   const needsDetails = reason === 'other';
   const canContinue = reason !== null && (!needsDetails || details.trim().length > 0);
-  const confirmed = confirmText.trim().toUpperCase() === CONFIRM_WORD;
-  const canDelete = canContinue && confirmed && !deleting;
+  const canDelete = canContinue && !deleting;
 
   function close() {
     if (deleting) return;
@@ -210,7 +206,6 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
 
   function goBack() {
     if (deleting) return;
-    setConfirmText('');
     setStep('reason');
   }
 
@@ -324,57 +319,29 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
                   )}
                 </View>
               ) : (
-                <View style={{ gap: 18 }}>
-                  <View style={[s.lossCard, { backgroundColor: P.sunken, borderColor: P.edge }]}>
-                    <Text style={[s.lossTitle, { color: P.text }]}>You will lose</Text>
-                    {LOSSES.map(({ icon: Icon, label }) => (
-                      <View key={label} style={s.lossRow}>
-                        <View style={[s.lossIcon, { backgroundColor: P.isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)' }]}>
-                          <Icon size={15} color={DANGER} strokeWidth={2.2} />
+                <View>
+                  {/* iOS grouped list: neutral surface, red is reserved for the swipe */}
+                  <Text style={[s.groupHeader, { color: P.faint }]}>WHAT WILL BE DELETED</Text>
+                  <View style={[s.group, { backgroundColor: P.sunken }]}>
+                    {LOSSES.map(({ icon: Icon, title, detail }, idx) => (
+                      <View key={title}>
+                        {idx > 0 ? <View style={[s.groupDivider, { backgroundColor: P.hair }]} /> : null}
+                        <View style={s.groupRow}>
+                          <Icon size={20} color={P.dim} strokeWidth={1.8} />
+                          <View style={s.groupText}>
+                            <Text style={[s.groupTitle, { color: P.text }]}>{title}</Text>
+                            <Text style={[s.groupDetail, { color: P.dim }]}>{detail}</Text>
+                          </View>
                         </View>
-                        <Text style={[s.lossLabel, { color: P.text }]}>{label}</Text>
                       </View>
                     ))}
                   </View>
-
-                  <View style={[s.note, { backgroundColor: P.sunken, borderColor: P.edge }]}>
-                    <CreditCard size={16} color={P.dim} strokeWidth={2} />
-                    <Text style={[s.noteText, { color: P.dim }]}>
-                      Deleting your account does not cancel an App Store subscription. Cancel it in Settings
-                      → your name → Subscriptions.
+                  <View style={s.footnote}>
+                    <CreditCard size={14} color={P.faint} strokeWidth={1.8} style={s.footnoteIcon} />
+                    <Text style={[s.footnoteText, { color: P.dim }]}>
+                      Deleting your account does not cancel your App Store subscription. Manage it in
+                      Settings → your name → Subscriptions.
                     </Text>
-                  </View>
-
-                  <View style={{ gap: 8 }}>
-                    <Text style={[s.fieldLabel, { color: P.dim }]}>
-                      Type <Text style={{ color: DANGER, fontWeight: '800' }}>{CONFIRM_WORD}</Text> to confirm
-                    </Text>
-                    <View>
-                      <TextInput
-                        style={[
-                          s.input,
-                          s.confirmInput,
-                          { backgroundColor: P.sunken, borderColor: confirmed ? DANGER : P.edge, color: P.text },
-                        ]}
-                        placeholder={CONFIRM_WORD}
-                        placeholderTextColor={P.faint}
-                        autoCapitalize="characters"
-                        autoCorrect={false}
-                        autoComplete="off"
-                        spellCheck={false}
-                        returnKeyType="done"
-                        value={confirmText}
-                        onChangeText={setConfirmText}
-                        onSubmitEditing={() => Keyboard.dismiss()}
-                        editable={!deleting}
-                        accessibilityLabel={`Type ${CONFIRM_WORD} to confirm`}
-                      />
-                      {confirmed && (
-                        <View style={s.confirmTick} pointerEvents="none">
-                          <Check size={16} color={DANGER} strokeWidth={3} />
-                        </View>
-                      )}
-                    </View>
                   </View>
                 </View>
               )}
@@ -395,27 +362,16 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
                   <Text style={[s.primaryText, { color: canContinue ? P.card : P.faint }]}>Continue</Text>
                 </Pressable>
               ) : (
-                <Pressable
-                  onPress={handleDelete}
-                  disabled={!canDelete}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !canDelete, busy: deleting }}
-                  style={({ pressed }) => [
-                    s.primaryBtn,
-                    { backgroundColor: canDelete || deleting ? DANGER : P.sunken, opacity: pressed ? 0.85 : 1 },
-                  ]}
-                >
-                  {deleting ? (
-                    <ActivityIndicator color="#FFF" />
-                  ) : (
-                    <View style={s.btnRow}>
-                      <Trash2 size={17} color={canDelete ? '#FFF' : P.faint} strokeWidth={2.4} />
-                      <Text style={[s.primaryText, { color: canDelete ? '#FFF' : P.faint }]}>
-                        Delete account permanently
-                      </Text>
-                    </View>
-                  )}
-                </Pressable>
+                <SwipeToConfirm
+                  label="Swipe to delete account"
+                  onConfirm={handleDelete}
+                  busy={deleting}
+                  disabled={!canContinue}
+                  color={DANGER}
+                  trackColor={P.isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)'}
+                  textColor={DANGER}
+                  icon={<Trash2 size={19} color="#FFF" strokeWidth={2.4} />}
+                />
               )}
 
               <Pressable
@@ -546,56 +502,51 @@ const s = StyleSheet.create({
     textAlignVertical: 'top',
     lineHeight: 21,
   },
-  confirmInput: {
-    height: 52,
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 2,
+  groupHeader: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    paddingHorizontal: 16,
+    marginBottom: 8,
   },
-  confirmTick: {
-    position: 'absolute',
-    right: 16,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-  },
-  lossCard: {
+  group: {
     borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
+    paddingLeft: 16,
   },
-  lossTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  lossRow: {
+  groupRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+    paddingVertical: 13,
+    paddingRight: 16,
   },
-  lossIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+  groupDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 34,
   },
-  lossLabel: {
+  groupText: {
     flex: 1,
-    fontSize: 14,
-    lineHeight: 19,
+    gap: 2,
   },
-  note: {
+  groupTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  groupDetail: {
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  footnote: {
     flexDirection: 'row',
-    gap: 10,
-    alignItems: 'flex-start',
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
+    gap: 8,
+    paddingHorizontal: 16,
+    marginTop: 10,
   },
-  noteText: {
+  footnoteIcon: {
+    marginTop: 2,
+  },
+  footnoteText: {
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
@@ -611,11 +562,6 @@ const s = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  btnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
   },
   primaryText: {
     fontSize: 16,

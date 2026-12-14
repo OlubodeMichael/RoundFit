@@ -10,19 +10,24 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentProps } from 'react';
 
+import type { ActivityCardPalette } from '@/components/home/ActivityCard';
+import { SectionHead } from '@/components/home/SectionHead';
+import { GradientCard } from '@/components/ui/GradientCard';
 import {
-  DistanceMetricCard,
-  StepsMetricCard,
-  type ActivityCardPalette,
-} from '@/components/home/ActivityCard';
-import { GradientCard, getCardAccent } from '@/components/ui/GradientCard';
-import type { CardAccentVariant } from '@/components/ui/gradient-card-theme';
+  getCardAccent,
+  type CardAccent,
+} from '@/components/ui/gradient-card-theme';
 import type { HealthData } from '@/context/health-context';
+import { useSteps } from '@/hooks/use-steps';
+import { useStepsTarget } from '@/hooks/use-steps-target';
+import { useUnits } from '@/hooks/use-units';
+import {
+  distanceUnitLabel,
+  distanceValue,
+  type DistanceUnit,
+} from '@/utils/units';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-
-const BOTTOM_SLOT_HEIGHT = 17;
-const HEADER_ICON_SIZE = 19;
 
 /** Home palette — includes budget + movement metric fields. */
 export type DailyBudgetMetricsPalette = ActivityCardPalette & {
@@ -40,6 +45,27 @@ export interface DailyBudgetMetricsRowProps {
   healthData?: HealthData | null;
 }
 
+// Mirrors the Burn Coach target (context/burn-coach-context.tsx) so the ring
+// here and the coach card agree on what "done" means.
+const BURN_FRACTION = 0.15;
+const MIN_BURN_GOAL = 80;
+
+function burnGoalFor(eaten: number, goal: number): number {
+  const base = Math.round(goal * BURN_FRACTION);
+  const over = Math.max(eaten - goal, 0);
+  return Math.max(base + over, MIN_BURN_GOAL);
+}
+
+// ── Accents ────────────────────────────────────────────────────────────────
+// RoundFit's own card palette (gradient-card-theme): steps sky, green once the
+// goal is hit; eaten green; burn brand orange.
+
+const stepsTone = (d: boolean, done: boolean) => getCardAccent('steps', d, { goalComplete: done });
+const eatenTone = (d: boolean) => getCardAccent('protein', d);
+const burnTone = (d: boolean) => getCardAccent('calories', d);
+
+// ── Row ────────────────────────────────────────────────────────────────────
+
 export function DailyBudgetMetricsRow({
   P,
   delay = 0,
@@ -49,188 +75,318 @@ export function DailyBudgetMetricsRow({
   healthData = null,
 }: DailyBudgetMetricsRowProps) {
   const isOver = eaten > goal;
+  const burnGoal = burnGoalFor(eaten, goal);
+  const eatenAccent = eatenTone(P.isDark);
 
   return (
-    <View style={s.grid}>
+    <View>
+      <SectionHead title="Recent Activity" caption="Today at a glance" />
+      <View style={s.grid}>
+      <StepsWeekCard P={P} delay={delay} data={healthData} />
       <View style={s.gridRow}>
-        <BudgetMetricCard
+        <SegmentMetricCard
           P={P}
-          variant="protein"
+          accent={eatenAccent}
           icon="restaurant"
           label="Eaten"
           value={eaten}
-          sub={`/ ${goal.toLocaleString()} kcal`}
-          progress={Math.min(eaten / Math.max(goal, 1), 1)}
-          trailLabel={isOver ? 'Over' : undefined}
-          trailPct={
-            isOver ? undefined : Math.round((eaten / Math.max(goal, 1)) * 100)
-          }
-          fillColor={isOver ? P.calories : P.protein}
-          delay={delay}
-          style={s.cell}
+          goal={goal}
+          color={isOver ? P.calories : undefined}
+          delay={delay + 40}
         />
-        <BudgetMetricCard
+        <SegmentMetricCard
           P={P}
-          variant="calories"
+          accent={burnTone(P.isDark)}
           icon="flame"
           label="Burn"
           value={burned}
-          sub="kcal today"
-          delay={delay + 20}
-          style={s.cell}
+          goal={burnGoal}
+          delay={delay + 80}
         />
       </View>
-
-      <View style={s.gridRow}>
-        <StepsMetricCard
-          P={P}
-          delay={delay + 40}
-          data={healthData}
-          style={s.cell}
-        />
-        <DistanceMetricCard
-          P={P}
-          delay={delay + 60}
-          data={healthData}
-          style={s.cell}
-        />
       </View>
     </View>
   );
 }
 
-interface BudgetMetricCardProps {
-  P: DailyBudgetMetricsPalette;
-  variant: CardAccentVariant;
-  icon: IoniconName;
-  label: string;
-  value: number;
-  sub: string;
-  progress?: number;
-  trailLabel?: string;
-  trailPct?: number;
-  fillColor?: string;
-  delay?: number;
-  style?: ViewStyle;
-}
+// ── Shared bits ────────────────────────────────────────────────────────────
 
-function BudgetMetricCard({
-  P,
-  variant,
-  icon,
-  label,
-  value,
-  sub,
-  progress,
-  trailLabel,
-  trailPct,
-  fillColor,
-  delay = 0,
-  style,
-}: BudgetMetricCardProps) {
-  const accent = getCardAccent(variant, P.isDark);
-  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
-  const barColor = fillColor ?? accent.iconBg;
-
-  const anim = useRef(new Animated.Value(progress ?? 0)).current;
-  const countAnim = useRef(new Animated.Value(0)).current;
-  const [displayed, setDisplayed] = useState(0);
-
+/** Counts from the previous value to the new one (from 0 on first mount). */
+function useCountUp(value: number, delay: number): number {
+  const anim = useRef(new Animated.Value(0)).current;
+  const [shown, setShown] = useState(0);
   useEffect(() => {
-    const id = countAnim.addListener(({ value: v }) => setDisplayed(Math.round(v)));
-    Animated.timing(countAnim, {
+    const id = anim.addListener(({ value: v }) => setShown(Math.round(v)));
+    Animated.timing(anim, {
       toValue: value,
       duration: 900,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
-    return () => countAnim.removeListener(id);
-  }, [value, delay, countAnim]);
+    return () => anim.removeListener(id);
+  }, [value, delay, anim]);
+  return shown;
+}
 
+function CardHeader({
+  P,
+  icon,
+  color,
+  soft,
+  label,
+  trail,
+}: {
+  P: DailyBudgetMetricsPalette;
+  icon: IoniconName;
+  color: string;
+  soft: string;
+  label: string;
+  trail?: React.ReactNode;
+}) {
+  return (
+    <View style={s.header}>
+      <View style={s.headerMain}>
+        <View style={[s.iconWell, { backgroundColor: soft }]}>
+          <Ionicons name={icon} size={17} color={color} />
+        </View>
+        <Text style={[s.label, { color: P.textDim }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      {trail}
+    </View>
+  );
+}
+
+// ── Steps (wide, with weekly bars) ─────────────────────────────────────────
+
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const BAR_AREA = 62;
+const BAR_MIN = 6;
+/** Bar label height + gap, so the goal line lines up with the bar slot. */
+const BAR_LABEL_SPACE = 19;
+
+function valueFont(isDark: boolean): string {
+  return isDark ? 'BarlowCondensed_800ExtraBold' : 'BarlowCondensed_700Bold';
+}
+
+/** Weekly steps card. Also used on the Progress tab. */
+export function StepsWeekCard({
+  P,
+  delay,
+  data,
+}: {
+  P: DailyBudgetMetricsPalette;
+  delay: number;
+  data: HealthData | null;
+}) {
+  const stepsGoal = useStepsTarget();
+  const { profileUnit } = useUnits();
+  const { days } = useSteps();
+
+  const steps = data?.steps ?? 0;
+  const shown = useCountUp(steps, delay);
+  const goalComplete = steps >= stepsGoal;
+  const accent = stepsTone(P.isDark, goalComplete);
+  const pct = Math.round(Math.min(steps / Math.max(stepsGoal, 1), 1) * 100);
+  const dist = distanceValue(
+    data?.distance ?? 0,
+    (data?.distance_unit as DistanceUnit) ?? 'km',
+    profileUnit,
+  );
+  const toGo = Math.max(stepsGoal - steps, 0);
+
+  // Monday-first week; zeros until HealthKit answers. `useSteps` reads the week
+  // once on mount, so today's bar takes the live count (`data` is always today).
+  const week = DAY_LETTERS.map((letter, i) => {
+    const isToday = days[i]?.isToday ?? false;
+    const daySteps = days[i]?.steps ?? 0;
+    return { letter, isToday, steps: isToday ? Math.max(daySteps, steps) : daySteps };
+  });
+  const todayIdx = week.findIndex((d) => d.isToday);
+  // Headroom above the goal so the goal line never sits on the top edge.
+  const scaleMax = Math.max(stepsGoal * 1.15, ...week.map((d) => d.steps), 1);
+  const goalLineY = (stepsGoal / scaleMax) * BAR_AREA;
+
+  const grow = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (progress === undefined) return;
-    Animated.timing(anim, {
-      toValue: progress,
-      duration: 900,
-      delay: delay + 80,
-      easing: Easing.out(Easing.cubic),
+    grow.setValue(0);
+    Animated.timing(grow, {
+      toValue: 1,
+      duration: 700,
+      delay: delay + 120,
+      easing: Easing.out(Easing.back(1.2)),
       useNativeDriver: false,
     }).start();
-  }, [progress, delay, anim]);
+  }, [days, delay, grow]);
 
-  const fillWidth = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
-  const valueColor = P.isDark ? P.text : '#3F3F46';
-  const showTrail = trailLabel != null || trailPct != null;
+  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
 
   return (
     <GradientCard
-      variant={variant}
+      accent={accent}
       palette={palette}
-      layout="metric"
+      layout="full"
       delay={delay}
-      style={style}
-      contentStyle={s.metricCard}
+      contentStyle={s.wideCard}
     >
-      <View style={s.cardHeader}>
-        <View style={s.headerMain}>
-          <View style={[s.iconWell, { backgroundColor: accent.iconSoft }]}>
-            <Ionicons name={icon} size={HEADER_ICON_SIZE} color={accent.iconBg} />
-          </View>
-          <Text style={[s.label, { color: P.textDim }]}>{label}</Text>
-        </View>
-        {showTrail ? (
-          <View style={[s.headerTrail, { backgroundColor: accent.iconSoft }]}>
-            {trailLabel ? (
-              <Text
-                style={[s.headerMeta, { color: P.textFaint }]}
-                numberOfLines={1}
-              >
-                {trailLabel}
+      <CardHeader
+        P={P}
+        icon="footsteps"
+        color={accent.iconBg}
+        soft={accent.iconSoft}
+        label="Steps"
+        trail={
+          goalComplete ? (
+            <Ionicons name="checkmark-circle" size={20} color={accent.iconBg} />
+          ) : (
+            <View style={[s.pill, { backgroundColor: accent.iconSoft }]}>
+              <Text style={[s.pillText, { color: accent.iconBg }]}>
+                {pct}%
               </Text>
-            ) : null}
-            {trailPct != null ? (
-              <Text style={[s.trailPct, { color: barColor }]}>{trailPct}%</Text>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
+            </View>
+          )
+        }
+      />
 
-      <View style={s.cardBody}>
-        <Text
-          style={[
-            s.value,
-            { color: valueColor, fontFamily: valueFont(P.isDark) },
-          ]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.72}
-        >
-          {displayed.toLocaleString()}
-        </Text>
-        <Text style={[s.sub, { color: P.textFaint }]} numberOfLines={1}>
-          {sub}
-        </Text>
-      </View>
-
-      <View style={s.bottomSlot}>
-        {progress !== undefined ? (
-          <View style={[s.track, { backgroundColor: P.hair }]}>
-            <Animated.View
-              style={[s.fill, { width: fillWidth, backgroundColor: barColor }]}
-            />
+      <View style={s.wideBody}>
+        <View style={s.wideValues}>
+          <Text style={[s.value, { color: P.text, fontFamily: valueFont(P.isDark) }]} numberOfLines={1}>
+            {shown.toLocaleString()}
+            <Text style={[s.valueUnit, { color: P.textFaint }]}> steps</Text>
+          </Text>
+          <View style={s.subRow}>
+            <Text style={[s.sub, { color: P.textFaint }]} numberOfLines={1}>
+              {dist} {distanceUnitLabel(profileUnit)}
+            </Text>
+            <View style={[s.subDivider, { backgroundColor: P.textFaint }]} />
+            <Text style={[s.sub, { color: P.textFaint }]} numberOfLines={1}>
+              {goalComplete ? 'Goal smashed' : `${toGo.toLocaleString()} to go`}
+            </Text>
           </View>
-        ) : null}
+        </View>
+
+        <View style={s.bars} accessibilityLabel="Steps this week">
+          <View
+            pointerEvents="none"
+            style={[s.goalLine, { bottom: BAR_LABEL_SPACE + goalLineY, borderColor: P.textFaint }]}
+          />
+          {week.map((d, i) => {
+            // Every day gets an empty track; only days with steps fill it.
+            const isFuture = todayIdx >= 0 && i > todayIdx;
+            const target =
+              isFuture || d.steps <= 0
+                ? 0
+                : Math.max((d.steps / scaleMax) * BAR_AREA, BAR_MIN);
+            const height = grow.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, target],
+            });
+            return (
+              <View key={i} style={s.barCol}>
+                <View style={[s.barTrack, { backgroundColor: P.hair }]}>
+                  <Animated.View style={[s.bar, { height, backgroundColor: accent.iconBg }]} />
+                </View>
+                <Text
+                  style={[
+                    s.barLabel,
+                    {
+                      color: d.isToday ? P.text : P.textFaint,
+                      fontFamily: d.isToday ? 'Archivo_600SemiBold' : 'Archivo_500Medium',
+                    },
+                  ]}
+                >
+                  {d.letter}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
       </View>
     </GradientCard>
   );
 }
 
-function valueFont(isDark: boolean): string {
-  return isDark ? 'BarlowCondensed_800ExtraBold' : 'BarlowCondensed_700Bold';
+// ── Segment cards (Eaten, Burn) ────────────────────────────────────────────
+// Big number over its goal, with 10 blocks that light up like a game health bar.
+
+const SEGMENTS = 10;
+
+function SegmentMetricCard({
+  P,
+  accent,
+  icon,
+  label,
+  value,
+  goal,
+  color: colorProp,
+  delay,
+  style,
+}: {
+  P: DailyBudgetMetricsPalette;
+  accent: CardAccent;
+  icon: IoniconName;
+  label: string;
+  value: number;
+  goal: number;
+  /** Overrides the accent for the lit blocks (e.g. over budget). */
+  color?: string;
+  delay: number;
+  style?: ViewStyle;
+}) {
+  const shown = useCountUp(value, delay);
+  const progress = value / Math.max(goal, 1);
+  const done = progress >= 1;
+  const filled = Math.min(Math.round(progress * SEGMENTS), SEGMENTS);
+  // Blocks light up one by one, trailing the number count-up slightly.
+  const lit = useCountUp(filled, delay + 120);
+  const color = colorProp ?? accent.iconBg;
+  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
+
+  return (
+    <GradientCard
+      accent={accent}
+      palette={palette}
+      layout="metric"
+      delay={delay}
+      style={{ ...s.cell, ...style }}
+      contentStyle={s.segCard}
+    >
+      <CardHeader
+        P={P}
+        icon={icon}
+        color={accent.iconBg}
+        soft={accent.iconSoft}
+        label={label}
+        trail={done ? <Ionicons name="checkmark-circle" size={18} color={color} /> : undefined}
+      />
+
+      <View style={s.segBody}>
+        <Text
+          style={[s.value, { color: P.text, fontFamily: valueFont(P.isDark) }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {shown.toLocaleString()}
+          <Text style={[s.valueUnit, { color: P.textFaint }]}> / {goal.toLocaleString()}</Text>
+        </Text>
+        <View
+          style={s.segments}
+          accessibilityRole="progressbar"
+          accessibilityLabel={`${label} ${Math.round(Math.min(progress, 1) * 100)} percent of goal`}
+        >
+          {Array.from({ length: SEGMENTS }, (_, i) => (
+            <View
+              key={i}
+              style={[s.segment, { backgroundColor: i < lit ? color : P.hair }]}
+            />
+          ))}
+        </View>
+      </View>
+    </GradientCard>
+  );
 }
 
 const s = StyleSheet.create({
@@ -246,85 +402,147 @@ const s = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  metricCard: {
-    minHeight: 134,
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    paddingTop: 13,
-    paddingBottom: 14,
-  },
-  cardHeader: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 8,
   },
   headerMain: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     flexShrink: 1,
     minWidth: 0,
   },
-  headerTrail: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 0,
-    maxWidth: '48%',
-    minHeight: 26,
-    paddingHorizontal: 9,
-    borderRadius: 13,
-  },
   iconWell: {
-    width: 34,
-    height: 34,
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  label: {
+    fontFamily: 'Archivo_600SemiBold',
+    fontSize: 13,
+    letterSpacing: -0.15,
+  },
+  pill: {
+    minHeight: 24,
+    paddingHorizontal: 9,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerMeta: {
-    fontSize: 9,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  label: {
+  pillText: {
     fontFamily: 'Archivo_600SemiBold',
-    fontSize: 12,
-    letterSpacing: -0.15,
-  },
-  trailPct: {
-    fontFamily: 'Archivo_700Bold',
-    fontSize: 10,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
-  },
-  cardBody: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    minHeight: 54,
-  },
-  bottomSlot: {
-    height: BOTTOM_SLOT_HEIGHT,
-    justifyContent: 'flex-end',
   },
   value: {
     fontSize: 32,
-    lineHeight: 34,
-    letterSpacing: -1,
+    lineHeight: 35,
+    letterSpacing: -0.8,
     fontVariant: ['tabular-nums'],
+  },
+  valueUnit: {
+    fontFamily: 'Archivo_600SemiBold',
+    fontSize: 12,
+    letterSpacing: -0.1,
   },
   sub: {
     fontFamily: 'Archivo_500Medium',
-    fontSize: 10.5,
-    marginTop: 1,
+    fontSize: 12,
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
-  track: {
-    height: 7,
-    borderRadius: 4,
+
+  // Steps
+  wideCard: {
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+  },
+  wideBody: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    gap: 12,
+  },
+  wideValues: {
+    flexShrink: 1,
+    minWidth: 0,
+    paddingBottom: 2,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  subDivider: {
+    width: 1,
+    height: 12,
+    marginTop: 3,
+    opacity: 0.6,
+  },
+  bars: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 5,
+  },
+  goalLine: {
+    position: 'absolute',
+    left: -4,
+    right: -4,
+    borderTopWidth: 1,
+    borderStyle: 'dashed',
+    opacity: 0.55,
+    zIndex: 1,
+  },
+  barCol: {
+    alignItems: 'center',
+    gap: 5,
+  },
+  barTrack: {
+    width: 20,
+    height: BAR_AREA,
+    borderRadius: 6,
     overflow: 'hidden',
+    justifyContent: 'flex-end',
   },
-  fill: {
-    height: '100%',
-    borderRadius: 4,
+  bar: {
+    width: '100%',
+    borderRadius: 6,
+  },
+  barLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+
+  // Segment cards
+  segCard: {
+    minHeight: 124,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 14,
+  },
+  segBody: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    marginTop: 12,
+    gap: 9,
+  },
+  segments: {
+    flexDirection: 'row',
+    gap: 3,
+  },
+  segment: {
+    flex: 1,
+    height: 10,
+    borderRadius: 3,
   },
 });

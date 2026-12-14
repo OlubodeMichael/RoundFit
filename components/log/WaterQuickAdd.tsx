@@ -1,27 +1,28 @@
 import * as Haptics from 'expo-haptics';
-import {
-  BottleWine,
-  CupSoda,
-  GlassWater,
-  Plus,
-  type LucideIcon,
-} from 'lucide-react-native';
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { WaterCustomAmountModal } from '@/components/log/WaterCustomAmountModal';
+import {
+  StickerBottle,
+  StickerDrop,
+  StickerGlass,
+  StickerPlus,
+} from '@/components/log/water-sticker-icons';
 import { usePalette } from '@/lib/log-theme';
 
 const OZ_TO_ML = 29.5735;
-const ICON_SIZE = 18;
-const ICON_STROKE = 2.25;
-const CHIP_MIN_HEIGHT = 76;
+const ICON_SIZE = 30;
+const WELL_SIZE = 46;
+const CHIP_MIN_HEIGHT = 104;
 
-const PRESETS = [
-  { id: 'sip', label: 'Sip', oz: 5, Icon: CupSoda },
-  { id: 'glass', label: 'Glass', oz: 8, Icon: GlassWater },
-  { id: 'bottle', label: 'Bottle', oz: 16, Icon: BottleWine },
-] as const;
+type QuickAddIcon = ComponentType<{ size?: number }>;
+
+const PRESETS: { id: string; label: string; oz: number; Icon: QuickAddIcon }[] = [
+  { id: 'sip', label: 'Sip', oz: 5, Icon: StickerDrop },
+  { id: 'glass', label: 'Glass', oz: 8, Icon: StickerGlass },
+  { id: 'bottle', label: 'Bottle', oz: 16, Icon: StickerBottle },
+];
 
 interface WaterQuickAddProps {
   onAdd: (ml: number) => void;
@@ -33,7 +34,7 @@ interface WaterQuickAddProps {
 interface QuickAddChipProps {
   label: string;
   oz?: number;
-  Icon: LucideIcon;
+  Icon: QuickAddIcon;
   isUsual: boolean;
   isCustom?: boolean;
   disabled: boolean;
@@ -85,25 +86,8 @@ function QuickAddChip({
         },
       ]}
     >
-      <View
-        style={[
-          s.iconWell,
-          {
-            backgroundColor: isCustom
-              ? P.isDark
-                ? 'rgba(56,189,248,0.14)'
-                : P.waterSoft
-              : P.isDark
-                ? 'rgba(56,189,248,0.18)'
-                : P.waterSoft,
-          },
-        ]}
-      >
-        <Icon
-          size={ICON_SIZE}
-          color={isCustom ? acc : acc}
-          strokeWidth={ICON_STROKE}
-        />
+      <View style={s.iconWell}>
+        <Icon size={ICON_SIZE} />
       </View>
 
       {isCustom ? (
@@ -202,7 +186,7 @@ export function WaterQuickAdd({
           })}
           <QuickAddChip
             label="Custom"
-            Icon={Plus}
+            Icon={StickerPlus}
             isUsual={false}
             isCustom
             disabled={disabled}
@@ -263,9 +247,10 @@ const s = StyleSheet.create({
     gap: 4,
   },
   iconWell: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: WELL_SIZE,
+    height: WELL_SIZE,
+    borderRadius: 14,
+    backgroundColor: '#BAE6FD',
     alignItems: 'center',
     justifyContent: 'center',
   },

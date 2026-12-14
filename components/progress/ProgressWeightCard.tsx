@@ -124,7 +124,7 @@ export function ProgressWeightCard({
 
   return (
     <Pressable
-      onPress={() => router.push('/(tabs)/progress/weight')}
+      onPress={() => router.push('/log-weight')}
       accessibilityRole="button"
       accessibilityLabel="Open weight log"
       style={({ pressed }) => [pressed && s.pressedWrap]}

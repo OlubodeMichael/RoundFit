@@ -29,6 +29,7 @@ import { WorkoutTodaySection } from "@/components/log/workout/WorkoutTodaySectio
 import { formatHistoryDateLabel } from "@/components/log/workout/workout-display";
 import { WorkoutLauncher } from "@/components/log/workout/WorkoutLauncher";
 import { WorkoutActionRow } from "@/components/log/workout/WorkoutActionRow";
+import { StepsTodayCard } from "@/components/log/workout/StepsTodayCard";
 import { WorkoutDurationPicker } from "@/components/log/workout/WorkoutDurationPicker";
 import { WorkoutContinueCard } from "@/components/log/workout/WorkoutContinueCard";
 import { WorkoutPendingSection } from "@/components/log/workout/WorkoutPendingSection";
@@ -1147,8 +1148,10 @@ export default function WorkoutLogScreen() {
     setLauncherOpen(true);
   }, []);
 
+  const [stepsRefreshKey, setStepsRefreshKey] = useState(0);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
+    setStepsRefreshKey((k) => k + 1);
     try {
       await Promise.all([
         loadViewDate(viewDate, true),
@@ -1460,6 +1463,10 @@ export default function WorkoutLogScreen() {
               onStartWorkout={openLiveLauncher}
               onLogWorkout={openLogLauncher}
             />
+
+            <View style={{ marginTop: 12 }}>
+              <StepsTodayCard delay={80} refreshKey={stepsRefreshKey} />
+            </View>
           </View>
         ) : null}
 

@@ -72,7 +72,7 @@ function WeightLogScreenContent() {
           right={
             <Pressable
               hitSlop={10}
-              onPress={() => router.push('/(tabs)/log/weight')}
+              onPress={() => router.push('/log-weight')}
               style={[styles.addBtn, { backgroundColor: P.weight }]}
             >
               <Ionicons name="add" size={20} color="#fff" />
@@ -150,7 +150,7 @@ function WeightLogScreenContent() {
 
           {/* ── Log new reading CTA ────────────────────────────── */}
           <Pressable
-            onPress={() => router.push('/(tabs)/log/weight')}
+            onPress={() => router.push('/log-weight')}
             style={({ pressed }) => [
               styles.cta,
               { backgroundColor: P.weight },

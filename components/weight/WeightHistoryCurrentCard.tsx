@@ -143,6 +143,7 @@ export function WeightHistoryCurrentCard({
         entries={entries}
         accent={accent.iconBg}
         palette={P}
+        unit={weightUnit === 'lb' ? 'lb' : 'kg'}
       />
 
       <View style={[s.foot, { borderTopColor: P.hair }]}>

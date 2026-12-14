@@ -70,7 +70,7 @@ export function HydrationCard({ P, delay = 0, onViewAll }: HydrationCardProps) {
           <View style={s.headerCopy}>
             <Text style={[s.headerTitle, { color: P.text }]}>Hydration</Text>
             <Text style={[s.headerCaption, { color: P.textDim }]}>
-              {OZ_ROUND(totalOz)} of {OZ_ROUND(goalOz)} oz · {pct}%
+              {isComplete ? 'Goal reached' : `${pct}% of daily goal`}
             </Text>
           </View>
         </View>
@@ -104,7 +104,15 @@ export function HydrationCard({ P, delay = 0, onViewAll }: HydrationCardProps) {
         </View>
 
         <View style={s.stats}>
-          <Text style={[s.amount, { color: P.text }]}>
+          <Text
+            style={[
+              s.amount,
+              {
+                color: P.text,
+                fontFamily: P.isDark ? 'BarlowCondensed_800ExtraBold' : 'BarlowCondensed_700Bold',
+              },
+            ]}
+          >
             {OZ_ROUND(totalOz)}
             <Text style={[s.amountUnit, { color: P.textDim }]}> fl oz</Text>
           </Text>
@@ -115,8 +123,8 @@ export function HydrationCard({ P, delay = 0, onViewAll }: HydrationCardProps) {
             style={[s.remainLine, { color: isComplete ? P.sage : P.water }]}
           >
             {isComplete
-              ? 'Goal reached'
-              : `${OZ_ROUND(remainOz)} oz remaining`}
+              ? 'Nice work today'
+              : `${OZ_ROUND(remainOz)} oz to go`}
           </Text>
         </View>
       </View>
@@ -182,9 +190,9 @@ const s = StyleSheet.create({
     minWidth: 0,
   },
   amount: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -1,
+    fontSize: 36,
+    lineHeight: 40,
+    letterSpacing: -0.8,
     fontVariant: ['tabular-nums'],
   },
   amountUnit: {

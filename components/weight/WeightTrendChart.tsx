@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Line, Stop } from 'react-native-svg';
 
 import type { WeightEntry } from '@/context/weight-context';
 import type { usePalette } from '@/lib/log-theme';
-import { localDayOfMonth } from '@/utils/date';
 
 // Shared weight trend chart used by both the Weight log screen and the Weight
 // history (progress) screen so the two never drift / mismatch.
@@ -12,9 +11,12 @@ import { localDayOfMonth } from '@/utils/date';
 type RangeKey = '1W' | '1M' | '3M' | 'ALL';
 const RANGES: RangeKey[] = ['1W', '1M', '3M', 'ALL'];
 
-const CHART_H  = 160;
-const CHART_PX = 12;
-const CHART_PY = 14;
+const CHART_H = 170;
+const Y_AXIS_W = 40; // left column for weight labels
+const PLOT_PX = 14; // inner horizontal padding so end dots aren't clipped
+const PLOT_PY = 12;
+const KG_TO_LB = 2.20462;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function svgLine(pts: { x: number; y: number }[]): string {
   if (pts.length < 2) return '';
@@ -43,44 +45,112 @@ function daysAgo(days: number): string {
   return d.toISOString();
 }
 
+/** Round step (1, 2, 2.5, 5 x 10^n) so ~3 gridlines cover the span. */
+function niceStep(span: number): number {
+  const raw = Math.max(span, 0.5) / 3;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= raw) return m * mag;
+  return 10 * mag;
+}
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
 export interface WeightTrendChartProps {
   /** Weight entries, newest-first (as provided by useWeight). */
   entries: WeightEntry[];
   /** Accent colour for the line / fill / dots (typically palette.weight). */
   accent: string;
   palette: ReturnType<typeof usePalette>;
+  /**
+   * Starting point (the onboarding weight). Drawn first, so one weigh-in after
+   * onboarding already makes a line.
+   */
+  baseline?: WeightEntry | null;
+  /** Unit for the axis labels. Defaults to kg. */
+  unit?: 'lb' | 'kg';
 }
 
-export function WeightTrendChart({ entries, accent, palette: P }: WeightTrendChartProps) {
-  const [range, setRange] = useState<RangeKey>('1M');
+export function WeightTrendChart({ entries, accent, palette: P, baseline, unit = 'kg' }: WeightTrendChartProps) {
+  const [range, setRange] = useState<RangeKey>('ALL');
   const [chartW, setChartW] = useState(0);
+  const toDisplay = (kg: number) => (unit === 'lb' ? kg * KG_TO_LB : kg);
 
-  // entries are newest-first; reverse for chart (oldest → newest)
-  const allAsc = useMemo(() => [...entries].reverse(), [entries]);
+  // Oldest -> newest, with the onboarding weight first when it predates every log.
+  const allAsc = useMemo(() => {
+    const asc = [...entries].reverse();
+    // Strictly older: once the backend stores the onboarding weight as the first
+    // entry (same timestamp), the local baseline would just duplicate it.
+    if (baseline && (asc.length === 0 || baseline.logged_at < asc[0].logged_at)) {
+      return [baseline, ...asc];
+    }
+    return asc;
+  }, [entries, baseline]);
 
   const series = useMemo(() => {
-    if (range === '1W') return allAsc.filter((e) => e.logged_at >= daysAgo(7));
-    if (range === '1M') return allAsc.filter((e) => e.logged_at >= daysAgo(30));
-    if (range === '3M') return allAsc.filter((e) => e.logged_at >= daysAgo(90));
-    return allAsc;
+    const since =
+      range === '1W' ? daysAgo(7) : range === '1M' ? daysAgo(30) : range === '3M' ? daysAgo(90) : null;
+    const inRange = since ? allAsc.filter((e) => e.logged_at >= since) : allAsc;
+    // One point in range: carry in the last earlier point so there is a line.
+    if (inRange.length === 1) {
+      const idx = allAsc.indexOf(inRange[0]);
+      if (idx > 0) return [allAsc[idx - 1], inRange[0]];
+    }
+    return inRange;
   }, [allAsc, range]);
 
-  const kgs  = series.map((e) => e.weight_kg);
-  const yMin = kgs.length ? Math.min(...kgs) : 0;
-  const yMax = kgs.length ? Math.max(...kgs) : 1;
-  const weightRange = yMax - yMin || 1;
+  // Y scale in display units, snapped to round gridlines.
+  const scale = useMemo(() => {
+    const vals = series.map((e) => toDisplay(e.weight_kg));
+    if (!vals.length) return null;
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    const minSpan = unit === 'lb' ? 2 : 1;
+    if (hi - lo < minSpan) {
+      const mid = (hi + lo) / 2;
+      lo = mid - minSpan / 2;
+      hi = mid + minSpan / 2;
+    }
+    const step = niceStep(hi - lo);
+    const yMin = Math.floor(lo / step) * step;
+    const yMax = Math.ceil(hi / step) * step;
+    const ticks: number[] = [];
+    for (let v = yMin; v <= yMax + step / 2; v += step) ticks.push(Math.round(v * 100) / 100);
+    return { yMin, yMax, ticks, step };
+  }, [series, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const plotW = Math.max(chartW - Y_AXIS_W, 1);
+  const yFor = (v: number) =>
+    scale ? PLOT_PY + (1 - (v - scale.yMin) / (scale.yMax - scale.yMin || 1)) * (CHART_H - PLOT_PY * 2) : CHART_H / 2;
 
   const chartPoints = useMemo(() => {
-    if (!chartW || series.length < 2) return [];
-    const n  = series.length;
-    const cW = chartW - CHART_PX * 2;
-    const cH = CHART_H - CHART_PY * 2;
+    if (!chartW || !series.length || !scale) return [];
+    const n = series.length;
+    const innerW = plotW - PLOT_PX * 2;
     return series.map((e, i) => ({
-      x: CHART_PX + (i / (n - 1)) * cW,
-      y: CHART_PY + (1 - (e.weight_kg - yMin) / weightRange) * cH,
+      x: Y_AXIS_W + PLOT_PX + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW),
+      y: yFor(toDisplay(e.weight_kg)),
       isLatest: i === n - 1,
     }));
-  }, [chartW, series, yMin, weightRange]);
+  }, [chartW, series, scale, plotW]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // X labels: first and last always, a couple in between when there's room.
+  const xLabels = useMemo(() => {
+    if (!chartPoints.length) return [];
+    const n = chartPoints.length;
+    const want = Math.min(n, 4);
+    const idxs = new Set<number>();
+    for (let k = 0; k < want; k++) idxs.add(want === 1 ? 0 : Math.round((k / (want - 1)) * (n - 1)));
+    return [...idxs].map((i) => ({
+      x: chartPoints[i].x,
+      text: series[i] === allAsc[0] && allAsc.length > 1 ? 'Start' : shortDate(series[i].logged_at),
+    }));
+  }, [chartPoints, series, allAsc]);
+
+  const grid = P.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)';
+  const fmt = (v: number) => (scale && scale.step < 1 ? v.toFixed(1) : String(Math.round(v)));
 
   return (
     <>
@@ -98,20 +168,21 @@ export function WeightTrendChart({ entries, accent, palette: P }: WeightTrendCha
                 pressed && { opacity: 0.9 },
               ]}
             >
-              <Text style={[styles.segText, { color: active ? P.text : P.textFaint }]}>
-                {r}
-              </Text>
+              <Text style={[styles.segText, { color: active ? P.text : P.textFaint }]}>{r}</Text>
             </Pressable>
           );
         })}
       </View>
 
-      {/* SVG line chart */}
-      {series.length >= 2 ? (
+      {series.length >= 1 && scale ? (
         <>
           <View
             style={styles.chartWrap}
             onLayout={(e) => setChartW(e.nativeEvent.layout.width)}
+            accessible
+            accessibilityLabel={`Weight from ${fmt(toDisplay(series[0].weight_kg))} to ${fmt(
+              toDisplay(series[series.length - 1].weight_kg),
+            )} ${unit}`}
           >
             {chartW > 0 && (
               <Svg width={chartW} height={CHART_H}>
@@ -121,6 +192,21 @@ export function WeightTrendChart({ entries, accent, palette: P }: WeightTrendCha
                     <Stop offset="1" stopColor={accent} stopOpacity={0} />
                   </LinearGradient>
                 </Defs>
+
+                {/* Gridlines */}
+                {scale.ticks.map((t) => (
+                  <Line
+                    key={t}
+                    x1={Y_AXIS_W}
+                    x2={chartW}
+                    y1={yFor(t)}
+                    y2={yFor(t)}
+                    stroke={grid}
+                    strokeWidth={1}
+                    strokeDasharray="3 4"
+                  />
+                ))}
+
                 {chartPoints.length >= 2 && (
                   <>
                     <Path d={svgFill(chartPoints)} fill="url(#wgFill)" />
@@ -147,25 +233,38 @@ export function WeightTrendChart({ entries, accent, palette: P }: WeightTrendCha
                 ))}
               </Svg>
             )}
+
+            {/* Y axis labels */}
+            {chartW > 0 &&
+              scale.ticks.map((t) => (
+                <Text
+                  key={t}
+                  style={[styles.yLabel, { color: P.textFaint, top: yFor(t) - 7 }]}
+                  numberOfLines={1}
+                >
+                  {fmt(t)}
+                </Text>
+              ))}
           </View>
 
-          <View style={styles.xLabels}>
-            {series.filter((_, i) => {
-              const maxLabels = 7;
-              if (series.length <= maxLabels) return true;
-              const step = Math.ceil(series.length / maxLabels);
-              return i % step === 0 || i === series.length - 1;
-            }).map((pt, i) => (
-              <Text key={i} style={[styles.xLabel, { color: P.textFaint, flex: 1, textAlign: 'center' }]}>
-                {localDayOfMonth(pt.logged_at)}
+          {/* X axis labels */}
+          <View style={styles.xAxis}>
+            {xLabels.map((l, i) => (
+              <Text
+                key={i}
+                style={[styles.xLabel, { color: P.textFaint, left: l.x - 30 }]}
+                numberOfLines={1}
+              >
+                {l.text}
               </Text>
             ))}
           </View>
+          <Text style={[styles.unitNote, { color: P.textFaint }]}>Weight in {unit}</Text>
         </>
       ) : (
         <View style={{ paddingVertical: 20, alignItems: 'center' }}>
           <Text style={{ color: P.textFaint, fontSize: 13, fontWeight: '500' }}>
-            Log at least 2 entries to see a chart
+            Log your weight to start your chart
           </Text>
         </View>
       )}
@@ -187,10 +286,30 @@ const styles = StyleSheet.create({
   chartWrap: {
     height: CHART_H,
   },
-  xLabels: {
-    flexDirection: 'row', marginTop: 10,
+  yLabel: {
+    position: 'absolute',
+    left: 0,
+    width: Y_AXIS_W - 8,
+    textAlign: 'right',
+    fontSize: 11,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  xAxis: {
+    height: 16,
+    marginTop: 8,
   },
   xLabel: {
-    fontSize: 10, fontWeight: '600',
+    position: 'absolute',
+    width: 60,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  unitNote: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 6,
+    textAlign: 'right',
   },
 });
