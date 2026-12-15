@@ -11,6 +11,7 @@ import { WorkoutCard } from "@/components/home/WorkoutCard";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { useAvatarPhotoActions } from "@/hooks/use-avatar-photo-actions";
 import { AppModal } from "@/components/ui/AppModal";
+import { SheetButton, sheetColors } from "@/components/ui/sheet-kit";
 import { useToast } from "@/components/ui/Toast";
 import { useCycle } from "@/context/cycle-context";
 import { CYCLE_ENABLED } from "@/constants/features";
@@ -753,6 +754,7 @@ export default function HomeScreen() {
             goal={mealGoal}
             remaining={remaining}
             macros={macros}
+            date={date}
           />
           <DailyBudgetMetricsRow
             P={P}
@@ -804,23 +806,19 @@ export default function HomeScreen() {
         visible={isStatusModalVisible}
         onClose={() => setIsStatusModalVisible(false)}
         title={
-          statusModalKind === "workout" ? "Workout Prompt" : "Insight Ready"
+          statusModalKind === "workout" ? "Log a workout" : "Your insight is ready"
         }
-        sheetHeight={0.4}
+        sheetHeight="auto"
       >
         <View style={styles.statusModalBody}>
-          <Text style={[styles.statusModalText, { color: P.text }]}>
+          <Text style={[styles.statusModalText, { color: sheetColors(P.isDark).secondary }]}>
             {statusModalKind === "workout"
               ? "Your check-in is complete. Log a workout to unlock the next insight."
-              : "Everything is up to date. You can now view your weekly insight report."}
+              : "Everything is up to date. Your weekly insight report is waiting."}
           </Text>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={[
-              styles.statusModalPrimaryBtn,
-              { backgroundColor: P.calories },
-            ]}
+          <SheetButton
+            label={statusModalKind === "workout" ? "Log workout" : "Open report"}
             onPress={() => {
               setIsStatusModalVisible(false);
               if (statusModalKind === "workout") {
@@ -829,23 +827,13 @@ export default function HomeScreen() {
                 router.replace("/(tabs)/insights/weekly");
               }
             }}
-          >
-            <Text style={styles.statusModalPrimaryText}>
-              {statusModalKind === "workout" ? "Log workout" : "Open report"}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            style={styles.statusModalSecondaryBtn}
+            style={styles.statusModalPrimaryBtn}
+          />
+          <SheetButton
+            label="Maybe later"
+            variant="secondary"
             onPress={() => setIsStatusModalVisible(false)}
-          >
-            <Text
-              style={[styles.statusModalSecondaryText, { color: P.textFaint }]}
-            >
-              Maybe later
-            </Text>
-          </TouchableOpacity>
+          />
         </View>
       </AppModal>
 
@@ -1166,35 +1154,16 @@ const styles = StyleSheet.create({
   },
 
   statusModalBody: {
-    paddingHorizontal: 24,
-    paddingTop: 8,
-    gap: 14,
+    paddingHorizontal: 20,
   },
   statusModalText: {
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 21,
+    fontSize: 17,
+    lineHeight: 23,
+    letterSpacing: -0.4,
+    marginTop: -6,
   },
   statusModalPrimaryBtn: {
-    marginTop: 6,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statusModalPrimaryText: {
-    color: "#fff",
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: -0.2,
-  },
-  statusModalSecondaryBtn: {
-    alignItems: "center",
-    paddingVertical: 8,
-  },
-  statusModalSecondaryText: {
-    fontSize: 13,
-    fontWeight: "600",
+    marginTop: 20,
   },
 
   // Past-day read-only banner

@@ -7,8 +7,10 @@ import {
   View,
 } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import Ionicons from '@expo/vector-icons/Ionicons';
+
+import { ChunkyArcGauge } from '@/components/home/ChunkyArcGauge';
 import type { MacroItem } from '@/components/home/MacrosCard';
 
 // ── Palette subset required by this card ─────────────────────────────────────
@@ -51,33 +53,6 @@ export const LIGHT_CALORIE_PALETTE: CalorieBudgetPalette = {
   isDark:       false,
 };
 
-// ── Gauge constants (pre-computed at module level) ───────────────────────────
-// A 210° arc of chunky ticks that dips slightly below horizontal at both
-// ends. Lit ticks brighten toward a glowing knob at the current position.
-const G_W     = 280;
-const G_R     = 114;                              // radius to tick centers
-const G_TW    = 4.5;
-const G_TH    = 24;
-const G_CX    = G_W / 2;
-const G_CY    = G_R + G_TH / 2 + 8;               // room above for the knob glow
-const G_SWEEP = 210;
-const G_START = 180 - (G_SWEEP - 180) / 2;        // 165°, screen coordinates
-const G_N     = 46;
-const G_DIP   = Math.sin(((G_SWEEP - 180) / 2) * (Math.PI / 180)) * G_R;
-const G_H     = G_CY + G_DIP + G_TH / 2 + 4;
-const KNOB    = 20;
-
-function arcPoint(t: number) {
-  const deg = G_START + t * G_SWEEP;
-  const rad = (deg * Math.PI) / 180;
-  return { x: G_CX + G_R * Math.cos(rad), y: G_CY + G_R * Math.sin(rad), deg };
-}
-
-const GAUGE_TICKS = Array.from({ length: G_N }, (_, i) => {
-  const { x, y, deg } = arcPoint(i / (G_N - 1));
-  return { x, y, rot: `${deg + 90}deg` };
-});
-
 // NOTE: the old "ACTIVITY BONUS +X cal" row was removed deliberately. The
 // calorie budget is TDEE × activity multiplier + goal delta — daily activity
 // is already priced in, and `remaining` (goal − eaten) never added the burn
@@ -93,6 +68,7 @@ export function CalorieBudgetCard({
   goal,
   remaining,
   macros = [],
+  date,
 }: {
   P: CalorieBudgetPalette;
   delay?: number;
@@ -101,6 +77,8 @@ export function CalorieBudgetCard({
   remaining: number;
   /** Protein / carbs / fat, shown under the gauge. */
   macros?: MacroItem[];
+  /** Day being shown; labels the gauge ("Today" or "20 Aug"). */
+  date?: Date;
 }) {
   const isOver   = eaten > goal;
   const eatenPct = Math.min(eaten / Math.max(goal, 1), 1);
@@ -111,9 +89,9 @@ export function CalorieBudgetCard({
     const id = countAnim.addListener(({ value }) => setDisplayed(Math.round(value)));
     // Math.abs: when over budget the hero shows the overage ("300 over
     // budget"), not a clamped 0.
-    Animated.timing(countAnim, { toValue: Math.abs(remaining), duration: 1200, delay: delay + REVEAL_AFTER, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    Animated.timing(countAnim, { toValue: eaten, duration: 1200, delay: delay + REVEAL_AFTER, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     return () => countAnim.removeListener(id);
-  }, [remaining]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [eaten]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fillAnim = useRef(new Animated.Value(0)).current;
   const [gaugeProgress, setGaugeProgress] = useState(0);
@@ -134,8 +112,11 @@ export function CalorieBudgetCard({
   const translateY = entrance.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
   const pctEaten   = Math.round((eaten / Math.max(goal, 1)) * 100);
   const accent     = P.calories;
-  const litCount   = gaugeProgress > 0 ? Math.round(gaugeProgress * (G_N - 1)) + 1 : 0;
-  const knob       = arcPoint(gaugeProgress);
+  const fill       = isOver ? '#F08A7E' : P.isDark ? '#F08A4B' : '#F4A574';
+  const track      = P.isDark ? '#2C2C2E' : '#EEECE8';
+  const dateLabel  = !date || isSameDay(date, new Date())
+    ? 'Today'
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
   return (
     <Animated.View
@@ -152,97 +133,37 @@ export function CalorieBudgetCard({
       {/* Outer layer casts the shadow; this inner layer clips to the corners.
           On iOS a view with overflow: hidden cannot show its own shadow. */}
       <View style={[hs.card, { backgroundColor: P.card }]}>
-      {/* Soft glow behind the gauge */}
-      <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Defs>
-          <RadialGradient id="calorieHeroGlow" cx="50%" cy="30%" rx="65%" ry="45%">
-            <Stop offset="0" stopColor={accent} stopOpacity={P.isDark ? 0.26 : 0.12} />
-            <Stop offset="1" stopColor={accent} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#calorieHeroGlow)" />
-      </Svg>
-
       <View style={hs.body}>
 
         {/* Header */}
         <View style={hs.topRow}>
           <View style={[hs.leftPill, { backgroundColor: tint(accent, P.isDark ? 0.18 : 0.1) }]}>
             <Text style={[hs.leftPillText, { color: P.isDark ? '#FFE3D6' : accent }]}>
-              {isOver ? 'Over budget' : 'Calories left'}
+              {isOver
+                ? `${Math.abs(remaining).toLocaleString()} kcal over`
+                : `${Math.max(remaining, 0).toLocaleString()} kcal left`}
             </Text>
           </View>
-          <Text style={[hs.pctEaten, { color: accent }]}>{pctEaten}% eaten</Text>
+          <Text style={[hs.pctEaten, { color: P.textDim }]}>{pctEaten}% eaten</Text>
         </View>
 
-        {/* Gauge */}
+        {/* Gauge: chunky rounded segments filling left to right */}
         <View style={hs.gaugeWrap}>
-          <View style={{ width: G_W, height: G_H }}>
-            {GAUGE_TICKS.map(({ x, y, rot }, i) => {
-              const lit = i < litCount;
-              // Lit ticks brighten toward the knob; unlit ones stay faintly tinted.
-              const strength = lit ? 0.45 + 0.55 * (i / Math.max(litCount - 1, 1)) : 0;
-              return (
-                <View
-                  key={i}
-                  style={{
-                    position:        'absolute',
-                    width:           G_TW,
-                    height:          G_TH,
-                    borderRadius:    G_TW / 2,
-                    backgroundColor: lit ? tint(accent, strength) : tint(accent, P.isDark ? 0.16 : 0.14),
-                    left:            x - G_TW / 2,
-                    top:             y - G_TH / 2,
-                    transform:       [{ rotate: rot }],
-                  }}
-                />
-              );
-            })}
-
-            {litCount > 0 ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  hs.knobHalo,
-                  {
-                    left:            knob.x - KNOB,
-                    top:             knob.y - KNOB,
-                    backgroundColor: accent,
-                    opacity:         pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
-                    transform:       [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.25] }) }],
-                  },
-                ]}
-              />
-            ) : null}
-            {litCount > 0 ? (
-              <View
-                pointerEvents="none"
-                style={[
-                  hs.knob,
-                  {
-                    left:        knob.x - KNOB / 2,
-                    top:         knob.y - KNOB / 2,
-                    shadowColor: accent,
-                    borderColor: P.isDark ? 'transparent' : tint(accent, 0.5),
-                  },
-                ]}
-              />
-            ) : null}
-
-            <View style={[hs.center, { top: G_CY - 46 }]}>
-              <Text
-                style={[hs.heroNum, { color: P.text }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.6}
-              >
-                {displayed.toLocaleString()}
-              </Text>
-              <Text style={[hs.heroSub, { color: P.textDim }]}>
-                {isOver ? 'over' : 'of'} {goal.toLocaleString()} kcal
-              </Text>
-            </View>
-          </View>
+          <ChunkyArcGauge progress={gaugeProgress} fillColor={fill} trackColor={track}>
+            <Ionicons name="flash" size={20} color={fill} />
+            <Text style={[hs.date, { color: P.textDim }]}>{dateLabel}</Text>
+            <Text
+              style={[hs.heroNum, { color: P.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+            >
+              {displayed.toLocaleString()} kcal
+            </Text>
+            <Text style={[hs.heroSub, { color: isOver ? '#E5484D' : fill }]}>
+              Goal {goal.toLocaleString()} kcal
+            </Text>
+          </ChunkyArcGauge>
         </View>
 
         {/* Macros: inset panel, three columns, tick bars with a glowing head */}
@@ -293,6 +214,10 @@ function usePulse(): Animated.Value {
     return () => loop.stop();
   }, [v]);
   return v;
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 function tint(hex: string, a: number): string {
@@ -384,34 +309,18 @@ const hs = StyleSheet.create({
   leftPill:     { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
   leftPillText: { fontFamily: 'Archivo_600SemiBold', fontSize: 13 },
   pctEaten:     { fontFamily: 'Archivo_600SemiBold', fontSize: 13, fontVariant: ['tabular-nums'] },
-  gaugeWrap:    { alignItems: 'center', marginTop: 4 },
-  knobHalo: {
-    position:     'absolute',
-    width:        KNOB * 2,
-    height:       KNOB * 2,
-    borderRadius: KNOB,
-  },
-  knob: {
-    position:        'absolute',
-    width:           KNOB,
-    height:          KNOB,
-    borderRadius:    KNOB / 2,
-    borderWidth:     1,
-    backgroundColor: '#FFFFFF',
-    shadowOpacity:   0.95,
-    shadowRadius:    12,
-    shadowOffset:    { width: 0, height: 0 },
-  },
-  center:  { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  gaugeWrap:    { alignItems: 'center', marginTop: 12 },
+  date:    { fontSize: 15, fontWeight: '500', marginTop: 8 },
   heroNum: {
-    fontFamily:    'BarlowCondensed_800ExtraBold',
-    fontSize:      68,
-    lineHeight:    70,
-    letterSpacing: -1.5,
+    fontSize:      36,
+    fontWeight:    '700',
+    letterSpacing: -1,
     textAlign:     'center',
+    marginTop:     2,
+    maxWidth:      176,
     fontVariant:   ['tabular-nums'],
   },
-  heroSub: { fontFamily: 'Archivo_500Medium', fontSize: 14, textAlign: 'center', marginTop: 2 },
+  heroSub: { fontSize: 15, fontWeight: '600', textAlign: 'center', marginTop: 2 },
   macroPanel: {
     flexDirection:   'row',
     marginTop:       16,

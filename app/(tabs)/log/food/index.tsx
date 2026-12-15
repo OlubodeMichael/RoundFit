@@ -10,7 +10,6 @@ import {
   Animated,
   Dimensions,
   Easing,
-  Platform,
   Pressable,
   RefreshControl,
   ActivityIndicator,
@@ -25,22 +24,16 @@ import { useFood, type BarcodePreview, type MealItem } from '@/hooks/use-food';
 import { BarcodeScanPreview } from '@/components/log/BarcodeScanPreview';
 import { AppModal } from '@/components/ui/AppModal';
 import { ManualMealInputModal, type MealLabel, type ManualMealInput } from '@/components/log/ManualMealInputModal';
+import { AddFoodChooserSheet, type AddFoodMethod } from '@/components/log/food/AddFoodChooserSheet';
 import { PhotoAnalysisModal } from '@/components/log/PhotoAnalysisModal';
 import { Image } from 'expo-image';
 import { persistCameraPhoto, prunePhotoCache } from '@/utils/photo-cache';
 import { useToast } from '@/components/ui/Toast';
 import { FoodLogActionsRow } from '@/components/log/food/FoodLogActionsRow';
 import { FoodLogCaloriesCard } from '@/components/log/food/FoodLogCaloriesCard';
+import * as Haptics from 'expo-haptics';
 import { DayNavigator, usePalette, type Palette } from '@/lib/log-theme';
 import { useProAccess } from '@/hooks/use-pro-access';
-import {
-  MEAL_ROW_GAP,
-  MEAL_ROW_MIN_HEIGHT,
-  MEAL_ROW_PADDING_LEFT,
-  MEAL_ROW_PADDING_RIGHT,
-  mealLogThumbStyles,
-  mealRowDividerInset,
-} from '@/lib/meal-log-row';
 
 type CameraMode = 'photo' | 'scan';
 type CameraRefLike = {
@@ -65,14 +58,17 @@ const GROUP_ORDER: GroupKey[] = ['breakfast', 'lunch', 'dinner', 'snack', 'other
 // Ionicons used throughout the rest of the screen.
 const GROUP_META: Record<
   GroupKey,
-  { title: string; icon: ComponentProps<typeof Ionicons>['name']; accent: keyof Palette }
+  { title: string; icon: ComponentProps<typeof Ionicons>['name']; photo: number; hint: string }
 > = {
-  breakfast: { title: 'Breakfast', icon: 'cafe',       accent: 'carbs'    },
-  lunch:     { title: 'Lunch',     icon: 'fast-food',  accent: 'protein'  },
-  dinner:    { title: 'Dinner',    icon: 'restaurant', accent: 'fat'      },
-  snack:     { title: 'Snack',     icon: 'nutrition',  accent: 'water'    },
-  other:     { title: 'Other',     icon: 'pizza',      accent: 'calories' },
+  breakfast: { title: 'Breakfast', icon: 'cafe',       photo: require('@/assets/images/meals/breakfast.jpg'), hint: 'Start your day'    },
+  lunch:     { title: 'Lunch',     icon: 'fast-food',  photo: require('@/assets/images/meals/lunch.jpg'),     hint: 'Midday fuel'       },
+  dinner:    { title: 'Dinner',    icon: 'restaurant', photo: require('@/assets/images/meals/dinner.jpg'),    hint: 'Wind down well'    },
+  snack:     { title: 'Snack',     icon: 'nutrition',  photo: require('@/assets/images/meals/snack.jpg'),     hint: 'Bites in between'  },
+  other:     { title: 'Other',     icon: 'pizza',      photo: require('@/assets/images/meals/other.jpg'),     hint: 'Everything else'   },
 };
+
+/** How far the meal-card photos are zoomed past the tile edges. */
+const PHOTO_ZOOM = 1.6;
 
 function groupFor(label: string): GroupKey {
   const k = label.trim().toLowerCase().replace(/\s+/g, '_');
@@ -141,6 +137,7 @@ function formatNavDate(iso: string): string {
 export default function FoodLogScreen() {
   const P       = usePalette();
   const insets  = useSafeAreaInsets();
+  const secondary  = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
   const router  = useRouter();
   const {
     meals: todayMeals,
@@ -166,7 +163,6 @@ export default function FoodLogScreen() {
     () => meals.reduce((sum, m) => sum + m.cals, 0),
     [meals],
   );
-  const remaining = mealGoal - totalCalories;
 
   const loadViewDate = useCallback(async (date: string, force = false) => {
     if (date === today) {
@@ -248,6 +244,8 @@ export default function FoodLogScreen() {
   const [CameraView, setCameraView]       = useState<React.ComponentType<Record<string, unknown>> | null>(null);
   const [manualVisible, setManualVisible] = useState(false);
   const [manualPreset, setManualPreset]   = useState<MealLabel | undefined>(undefined);
+  // Meal card tap -> "AI photo / scan / manual" chooser for that meal.
+  const [chooserGroup, setChooserGroup]   = useState<GroupKey | null>(null);
   const [pendingPhoto, setPendingPhoto]   = useState<{ uri: string; base64: string } | null>(null);
   const [barcodeAdding, setBarcodeAdding] = useState(false);
   const [pendingBarcode, setPendingBarcode] = useState<PendingBarcode | null>(null);
@@ -291,6 +289,7 @@ export default function FoodLogScreen() {
     return buckets;
   }, [meals]);
 
+  const remaining = mealGoal - totalCalories;
   const eatenPct = Math.min(totalCalories / Math.max(mealGoal, 1), 1);
 
   // ── Camera handlers ───────────────────────────────────────────────────────
@@ -318,6 +317,24 @@ export default function FoodLogScreen() {
   const closeManual = () => {
     setManualVisible(false);
     setManualPreset(undefined);
+  };
+
+  const openChooser = (group: GroupKey) => setChooserGroup(group);
+  const closeChooser = () => setChooserGroup(null);
+  const runMethod = (method: AddFoodMethod, group: GroupKey | null) => {
+    if (method === 'manual') openManual(group ? GROUP_TO_LABEL[group] : undefined);
+    else if (method === 'photo') void openPhoto();
+    else if (method === 'scan') void openScan();
+    else {
+      if (!requirePro('food_search')) return;
+      router.push('/(tabs)/log/food/search');
+    }
+  };
+  const handleChoose = (method: AddFoodMethod) => {
+    const group = chooserGroup;
+    setChooserGroup(null);
+    // Wait for the sheet's exit animation so the next modal doesn't stack on it.
+    setTimeout(() => runMethod(method, group), 320);
   };
 
   const handleManualSubmit = async (entry: Parameters<typeof addMeal>[0]) => {
@@ -494,6 +511,8 @@ export default function FoodLogScreen() {
           <TouchableOpacity
             onPress={() => router.back()}
             hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
             style={[styles.backBtn, { backgroundColor: P.card, borderColor: P.cardEdge }]}
             activeOpacity={0.7}
           >
@@ -504,7 +523,6 @@ export default function FoodLogScreen() {
             <Text style={[styles.eyebrow, { color: P.textFaint, marginBottom: 10 }]}>
               FOOD LOG
             </Text>
-            {/* Date pill navigator */}
             <DayNavigator
               label={formatNavDate(viewDate)}
               isToday={isToday}
@@ -530,34 +548,30 @@ export default function FoodLogScreen() {
           <FoodLogActionsRow
             onPhoto={openPhoto}
             onManual={() => openManual()}
-            onSearch={() => {
-              if (!requirePro('food_search')) return;
-              router.push('/(tabs)/log/food/search');
-            }}
+            onSearch={() => runMethod('search', null)}
             proLocked={!pro.isPro}
           />
         </View>
 
-        {/* ── MEAL GROUPS ──────────────────────────────────────── */}
-        <View style={{ paddingHorizontal: 20, gap: 14, marginTop: 24 }}>
+        {/* ── MEALS ────────────────────────────────────────────── */}
+        <Text style={[styles.sectionTitle, { color: secondary }]}>Meals</Text>
+        <View style={{ paddingHorizontal: 16, gap: 12 }}>
           {GROUP_ORDER.map((key, idx) => {
             const items = grouped[key];
             if (key === 'other' && items.length === 0) return null;
             return (
-              <MealGroup
-                key={key}
-                groupKey={key}
-                items={items}
-                P={P}
-                delay={340 + idx * 70}
-                onDelete={handleDeleteMeal}
-                onAdd={(preset) => openManual(preset)}
-                onEdit={openEdit}
-              />
+              <AnimatedCard key={key} delay={220 + idx * 60}>
+                <MealGroup
+                  groupKey={key}
+                  items={items}
+                  P={P}
+                  onDelete={handleDeleteMeal}
+                  onAdd={() => openChooser(key)}
+                  onEdit={openEdit}
+                />
+              </AnimatedCard>
             );
           })}
-
-          {meals.length === 0 && <EmptyState P={P} onAdd={() => openManual()} />}
         </View>
       </ScrollView>
 
@@ -746,6 +760,7 @@ export default function FoodLogScreen() {
         visible={pendingBarcode != null}
         onClose={closeBarcodeConfirm}
         sheetHeight={0.42}
+        surface="solid"
       >
         <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 8 }}>
           <Text style={[styles.barcodeSheetEyebrow, { color: P.calories }]}>BARCODE</Text>
@@ -763,6 +778,15 @@ export default function FoodLogScreen() {
           )}
         </View>
       </AppModal>
+
+      <AddFoodChooserSheet
+        visible={chooserGroup !== null}
+        mealTitle={chooserGroup ? GROUP_META[chooserGroup].title : null}
+        mealIcon={chooserGroup ? GROUP_META[chooserGroup].icon : undefined}
+        proLocked={!pro.isPro}
+        onClose={closeChooser}
+        onChoose={handleChoose}
+      />
 
       {/* ── EDIT MODAL ───────────────────────────────────────── */}
       {editItem && (
@@ -790,53 +814,27 @@ export default function FoodLogScreen() {
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// AnimatedCard — entrance stagger. Identical pattern to the Home screen.
+// AnimatedCard: fade + rise entrance stagger (transform/opacity only).
 // ───────────────────────────────────────────────────────────────────────────────
-function AnimatedCard({
-  children, delay = 0, padding = 20, style,
-}: { children: React.ReactNode; delay?: number; padding?: number; style?: any }) {
-  const P = usePalette();
+function AnimatedCard({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(anim, {
       toValue: 1,
-      duration: 620,
+      duration: 420,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [anim, delay]);
 
-  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
-
-  return (
-    <Animated.View
-      style={[
-        {
-          backgroundColor: P.card,
-          borderRadius: 24,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: P.cardEdge,
-          padding,
-          shadowColor: '#000',
-          shadowOpacity: P.isDark ? 0.35 : 0.06,
-          shadowRadius: P.isDark ? 18 : 12,
-          shadowOffset: { width: 0, height: 6 },
-          ...Platform.select({ android: { elevation: 2 } }),
-          opacity: anim,
-          transform: [{ translateY }],
-        },
-        style,
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
+  return <Animated.View style={{ opacity: anim, transform: [{ translateY }] }}>{children}</Animated.View>;
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Meal group — header + swipeable rows
+// Meal group: photo header + swipeable rows
 // ───────────────────────────────────────────────────────────────────────────────
 const GROUP_TO_LABEL: Partial<Record<GroupKey, MealLabel>> = {
   breakfast: 'breakfast',
@@ -846,130 +844,92 @@ const GROUP_TO_LABEL: Partial<Record<GroupKey, MealLabel>> = {
 };
 
 function MealGroup({
-  groupKey, items, P, delay, onDelete, onAdd, onEdit,
+  groupKey, items, P, onDelete, onAdd, onEdit,
 }: {
   groupKey: GroupKey; items: MealItem[]; P: Palette;
-  delay: number;
   onDelete: (id: string) => void;
-  onAdd: (preset?: MealLabel) => void;
+  onAdd: () => void;
   onEdit: (item: MealItem) => void;
 }) {
-  const meta       = GROUP_META[groupKey];
-  const accent     = P[meta.accent] as string;
-  const total      = items.reduce((a, m) => a + m.cals, 0);
-  const presetForGroup = GROUP_TO_LABEL[groupKey];
+  const meta      = GROUP_META[groupKey];
+  const total     = items.reduce((a, m) => a + m.cals, 0);
+  const empty     = items.length === 0;
+  const label     = P.isDark ? '#FFFFFF' : '#000000';
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
+  const track     = P.isDark ? '#2C2C2E' : '#F2F2F7';
+  const hair      = P.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
 
   return (
-    <AnimatedCard delay={delay} padding={0}>
-      {/* Clip children to card radius without clipping the outer shadow */}
+    <View
+      style={[
+        styles.groupCard,
+        { backgroundColor: P.card, borderColor: hair, shadowOpacity: P.isDark ? 0 : 0.06 },
+      ]}
+    >
+      {/* Clip rows to the card radius without clipping the outer shadow. */}
       <View style={{ borderRadius: 24, overflow: 'hidden' }}>
-        {/* Header */}
-        <View style={[styles.groupHead, { borderBottomColor: P.hair }]}>
-          <View
-            style={[
-              styles.groupIcon,
-              { backgroundColor: P[`${meta.accent}Soft` as keyof Palette] as string },
-            ]}
-          >
-            <Ionicons name={meta.icon} size={22} color={accent} />
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onAdd();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${meta.title}. ${empty ? 'Nothing logged' : `${items.length} items, ${total} calories`}. Add food`}
+          style={({ pressed }) => [styles.groupHead, pressed && { backgroundColor: track }]}
+        >
+          {/* Zoomed in so the food itself fills the tile, not the plate and table around it. */}
+          <View style={styles.groupPhoto}>
+            <Image
+              source={meta.photo}
+              style={[StyleSheet.absoluteFill, { transform: [{ scale: PHOTO_ZOOM }] }]}
+              contentFit="cover"
+              transition={150}
+              accessible={false}
+            />
           </View>
           <View style={styles.groupHeadCopy}>
-            <Text style={[styles.groupTitle, { color: P.text }]}>{meta.title}</Text>
-            <Text style={[styles.groupSub, { color: P.textFaint }]}>
-              {items.length === 0
-                ? 'Nothing logged yet'
-                : `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${total} kcal`}
+            <Text style={[styles.groupTitle, { color: label }]}>{meta.title}</Text>
+            <Text style={[styles.groupSub, { color: secondary }]} numberOfLines={1}>
+              {empty
+                ? meta.hint
+                : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={() => onAdd(presetForGroup)}
-            hitSlop={8}
-            style={[styles.groupAdd, { borderColor: P.cardEdge }]}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="add" size={18} color={accent} />
-          </TouchableOpacity>
-        </View>
+          {!empty && (
+            <Text style={[styles.groupKcal, { color: label }]}>
+              {total.toLocaleString()}
+              <Text style={[styles.groupKcalUnit, { color: secondary }]}> kcal</Text>
+            </Text>
+          )}
+          <View style={[styles.groupAdd, { backgroundColor: empty ? label : track }]}>
+            <Ionicons name="add" size={20} color={empty ? (P.isDark ? '#000' : '#FFF') : label} />
+          </View>
+        </Pressable>
 
-        {/* Rows */}
-        {items.length === 0 ? (
-          <Pressable onPress={() => onAdd(presetForGroup)} style={({ pressed }) => [styles.emptyRow, pressed && { backgroundColor: P.sunken }]}>
-            <View style={[styles.emptyDot, { backgroundColor: P.hair }]} />
-            <Text style={[styles.emptyText, { color: P.textFaint }]}>Tap to add</Text>
-          </Pressable>
-        ) : (
-          items.map((item, i) => (
-            <View key={item.id}>
-              {i > 0 && (
-                <View
-                  style={[
-                    styles.rowDivider,
-                    {
-                      backgroundColor: P.hair,
-                      marginLeft: mealRowDividerInset(
-                        MEAL_ROW_PADDING_LEFT,
-                        MEAL_ROW_GAP,
-                        Boolean(item.imageUrl),
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              <MealRow
-                item={item}
-                P={P}
-                onDelete={() => onDelete(item.id)}
-                onEdit={() => onEdit(item)}
-              />
-            </View>
-          ))
-        )}
+        {items.map((item) => (
+          <View key={item.id}>
+            <View style={[styles.rowDivider, { backgroundColor: hair }]} />
+            <MealRow item={item} P={P} onDelete={() => onDelete(item.id)} onEdit={() => onEdit(item)} />
+          </View>
+        ))}
       </View>
-    </AnimatedCard>
+    </View>
   );
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Swipeable row
 // ───────────────────────────────────────────────────────────────────────────────
-function MealMacroLine({
-  item,
-  P,
-}: {
-  item: Pick<MealItem, 'protein' | 'carbs' | 'fat'>;
-  P: Palette;
-}) {
-  const segments: { key: string; color: string; label: string }[] = [];
-  if (typeof item.protein === 'number') {
-    segments.push({ key: 'protein', color: P.protein, label: `Protein ${item.protein}g` });
-  }
-  if (typeof item.carbs === 'number') {
-    segments.push({ key: 'carbs', color: P.carbs, label: `Carbs ${item.carbs}g` });
-  }
-  if (typeof item.fat === 'number') {
-    segments.push({ key: 'fat', color: P.fat, label: `Fat ${item.fat}g` });
-  }
-  if (segments.length === 0) return null;
-
-  return (
-    <Text style={[styles.mealMacro, { color: P.textFaint }]} numberOfLines={1}>
-      {segments.map((seg, i) => (
-        <Text key={seg.key}>
-          {i > 0 ? <Text style={{ color: P.textFaint }}> · </Text> : null}
-          <Text style={{ color: seg.color }}>{seg.label}</Text>
-        </Text>
-      ))}
-    </Text>
-  );
-}
-
 function MealRow({
   item, P, onDelete, onEdit,
 }: {
   item: MealItem;
   P: Palette; onDelete: () => void; onEdit: () => void;
 }) {
-  const swipeRef = useRef<Swipeable>(null);
+  const swipeRef  = useRef<Swipeable>(null);
+  const label     = P.isDark ? '#FFFFFF' : '#000000';
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
+  const track     = P.isDark ? '#2C2C2E' : '#F2F2F7';
 
   const renderRightActions = (
     _progress: Animated.AnimatedInterpolation<number>,
@@ -1000,7 +960,11 @@ function MealRow({
 
   const firstFood = item.name.split(',')[0]?.trim() || item.name;
   const extras    = item.name.split(',').slice(1).map((s) => s.trim()).filter(Boolean);
-  const hasMacros = typeof item.protein === 'number' || typeof item.carbs === 'number' || typeof item.fat === 'number';
+  const macros = [
+    { key: 'p', v: item.protein, c: P.protein, l: 'P' },
+    { key: 'c', v: item.carbs, c: P.carbs, l: 'C' },
+    { key: 'f', v: item.fat, c: P.fat, l: 'F' },
+  ].filter((m) => typeof m.v === 'number');
 
   return (
     <Swipeable
@@ -1012,69 +976,48 @@ function MealRow({
     >
       <Pressable
         onPress={onEdit}
-        style={({ pressed }) => [
-          styles.mealRow,
-          !item.imageUrl && styles.mealRowTextOnly,
-          { backgroundColor: P.card },
-          pressed && { backgroundColor: P.sunken },
-        ]}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name}, ${item.cals} calories, ${item.time}. Tap to edit, swipe left to delete`}
+        style={({ pressed }) => [styles.mealRow, { backgroundColor: pressed ? track : P.card }]}
       >
         {item.imageUrl ? (
-          <View style={mealLogThumbStyles.thumbPhoto}>
-            <Image
-              source={item.imageUrl}
-              style={mealLogThumbStyles.thumbImage}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={150}
-            />
+          <Image
+            source={item.imageUrl}
+            style={styles.mealThumb}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+          />
+        ) : (
+          <View style={[styles.mealThumb, styles.mealThumbEmpty, { backgroundColor: track }]}>
+            <Ionicons name="restaurant-outline" size={18} color={secondary} />
           </View>
-        ) : null}
+        )}
 
         <View style={styles.mealCopy}>
-          <Text style={[styles.mealName, { color: P.text }]} numberOfLines={1}>
+          <Text style={[styles.mealName, { color: label }]} numberOfLines={1}>
             {firstFood}
           </Text>
-          <Text style={[styles.mealMeta, { color: P.textFaint }]} numberOfLines={1}>
-            {item.time}
-            {extras.length > 0 && <Text style={{ color: P.textFaint }}> · +{extras.length} more</Text>}
-          </Text>
-          {hasMacros ? <MealMacroLine item={item} P={P} /> : null}
+          <View style={styles.mealMetaRow}>
+            <Text style={[styles.mealMeta, { color: secondary }]} numberOfLines={1}>
+              {item.time}
+              {extras.length > 0 ? ` · +${extras.length} more` : ''}
+            </Text>
+            {macros.map((m) => (
+              <View key={m.key} style={styles.macroChip}>
+                <View style={[styles.macroDot, { backgroundColor: m.c }]} />
+                <Text style={[styles.mealMeta, { color: secondary }]}>{Math.round(m.v as number)}g</Text>
+              </View>
+            ))}
+          </View>
         </View>
 
-        <View style={styles.mealStat}>
-          <Text style={[styles.mealCals, { color: P.text }]}>
-            {item.cals.toLocaleString()}
-          </Text>
-          <Text style={[styles.mealUnit, { color: P.textFaint }]}>kcal</Text>
-        </View>
+        <Text style={[styles.mealCals, { color: label }]}>
+          {item.cals.toLocaleString()}
+          <Text style={[styles.mealUnit, { color: secondary }]}> kcal</Text>
+        </Text>
       </Pressable>
     </Swipeable>
-  );
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
-// Empty state — shown when no meals exist at all
-// ───────────────────────────────────────────────────────────────────────────────
-function EmptyState({ P, onAdd }: { P: Palette; onAdd: () => void }) {
-  return (
-    <AnimatedCard delay={480}>
-      <View style={{ alignItems: 'center', paddingVertical: 8, gap: 10 }}>
-        <Ionicons name="restaurant" size={36} color={P.calories} />
-        <Text style={[styles.emptyTitle, { color: P.text }]}>Nothing logged yet</Text>
-        <Text style={[styles.emptyBody, { color: P.textFaint, textAlign: 'center' }]}>
-          Snap a photo, scan a barcode, or type a meal to get your day started.
-        </Text>
-        <TouchableOpacity
-          onPress={onAdd}
-          activeOpacity={0.8}
-          style={[styles.emptyCta, { backgroundColor: P.calories }]}
-        >
-          <Ionicons name="add" size={16} color="#fff" />
-          <Text style={styles.emptyCtaText}>Log a meal</Text>
-        </TouchableOpacity>
-      </View>
-    </AnimatedCard>
   );
 }
 
@@ -1099,104 +1042,108 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.8,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-  },
-  iconBtn: {
-    width: 42, height: 42, borderRadius: 21,
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+    paddingHorizontal: 24,
+    marginTop: 24,
+    marginBottom: 10,
   },
 
-  // Group
+  // Group card
+  groupCard: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
   groupHead: {
     flexDirection: 'row', alignItems: 'center',
     gap: 14,
-    paddingHorizontal: 18, paddingVertical: 18,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    padding: 12,
+    paddingRight: 14,
   },
-  groupIcon: {
-    width:          44,
-    height:         44,
-    borderRadius:   14,
-    alignItems:     'center',
-    justifyContent: 'center',
-    flexShrink:     0,
+  groupPhoto: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    overflow: 'hidden',
   },
   groupHeadCopy: {
     flex: 1,
-    gap: 4,
+    gap: 3,
     minWidth: 0,
   },
   groupTitle: {
-    fontSize: 20, fontWeight: '800', letterSpacing: -0.4, lineHeight: 24,
+    fontSize: 18, fontWeight: '700', letterSpacing: -0.3,
   },
   groupSub: {
-    fontSize: 13, fontWeight: '500', lineHeight: 17,
+    fontSize: 14, fontWeight: '500',
+  },
+  groupKcal: {
+    fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'],
+  },
+  groupKcalUnit: {
+    fontSize: 13, fontWeight: '500',
   },
   groupAdd: {
-    width: 36, height: 36, borderRadius: 12,
+    width: 36, height: 36, borderRadius: 18,
     alignItems: 'center', justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
   },
 
   // Meal row
   rowDivider: {
     height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
   },
   mealRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: MEAL_ROW_GAP,
-    paddingLeft: MEAL_ROW_PADDING_LEFT,
-    paddingRight: MEAL_ROW_PADDING_RIGHT,
+    gap: 12,
+    paddingHorizontal: 16,
     paddingVertical: 12,
-    minHeight: MEAL_ROW_MIN_HEIGHT,
+    minHeight: 64,
   },
-  mealRowTextOnly: {
-    minHeight: undefined,
-    paddingVertical: 14,
+  mealThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+  },
+  mealThumbEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mealCopy: {
     flex: 1,
     gap: 4,
     minWidth: 0,
-    justifyContent: 'center',
   },
   mealName: {
     fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.25,
-    lineHeight: 20,
+    fontWeight: '600',
+  },
+  mealMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   mealMeta: {
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
+    fontSize: 13,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
-  mealMacro: {
-    fontSize: 11,
-    fontWeight: '600',
-    lineHeight: 15,
-    marginTop: 2,
-  },
-  mealStat: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    gap: 3,
-  },
+  macroChip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  macroDot: { width: 6, height: 6, borderRadius: 3 },
   mealCals: {
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    fontSize: 16,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   mealUnit: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontSize: 13,
+    fontWeight: '500',
   },
 
   // Delete action (revealed on swipe)
@@ -1207,39 +1154,8 @@ const styles = StyleSheet.create({
   },
   deleteText: {
     color: '#fff',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-
-  // Empty row (per-group)
-  emptyRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingHorizontal: 18, paddingVertical: 16,
-  },
-  emptyDot: {
-    width: 6, height: 6, borderRadius: 3,
-  },
-  emptyText: {
-    fontSize: 12, fontWeight: '600', letterSpacing: 0.3,
-  },
-
-  // Empty state (whole day)
-  emptyTitle: {
-    fontSize: 16, fontWeight: '800', letterSpacing: -0.3,
-  },
-  emptyBody: {
-    fontSize: 13, fontWeight: '500', lineHeight: 18,
-    paddingHorizontal: 12,
-  },
-  emptyCta: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 16, paddingVertical: 10,
-    borderRadius: 12,
-    marginTop: 4,
-  },
-  emptyCtaText: {
-    color: '#fff', fontSize: 13, fontWeight: '800', letterSpacing: 0.1,
+    fontSize: 13,
+    fontWeight: '600',
   },
 
   barcodeSheetEyebrow: {

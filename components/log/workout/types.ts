@@ -5,6 +5,8 @@ export type SetRow = {
   id: string;
   reps: string;
   weight: string;
+  /** Unit `weight` was typed in. Missing = the user's profile unit. */
+  unit?: 'kg' | 'lb';
 };
 
 export interface SelectedExercise {

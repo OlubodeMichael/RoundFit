@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { useSheetColors } from '@/components/ui/sheet-kit';
+
 interface ExerciseCustomAddRowProps {
   category: string;
   onAdd: (name: string, category: string) => Promise<'added' | 'duplicate' | 'empty' | 'invalid'>;
@@ -28,6 +30,7 @@ export function ExerciseCustomAddRow({
   textColor,
   textFaintColor,
 }: ExerciseCustomAddRowProps) {
+  const C = useSheetColors();
   const [expanded, setExpanded] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -68,21 +71,21 @@ export function ExerciseCustomAddRow({
         onPress={() => setExpanded(true)}
         style={({ pressed }) => [
           s.trigger,
-          { backgroundColor: sunkenColor, borderColor },
-          pressed && { opacity: 0.9 },
+          { borderColor: C.hair },
+          pressed && { opacity: 0.6 },
         ]}
         accessibilityRole="button"
         accessibilityLabel={`Add exercise to ${category}`}
       >
-        <Ionicons name="add" size={18} color={accentColor} />
-        <Text style={[s.triggerText, { color: textColor }]}>Add to {category}</Text>
+        <Ionicons name="add" size={18} color={C.label} />
+        <Text style={[s.triggerText, { color: C.label }]}>Add to {category}</Text>
       </Pressable>
     );
   }
 
   return (
-    <View style={[s.form, { backgroundColor: sunkenColor, borderColor }]}>
-      <Text style={[s.formLabel, { color: textFaintColor }]}>Add to {category}</Text>
+    <View style={[s.form, { backgroundColor: C.track }]}>
+      <Text style={[s.formLabel, { color: C.secondary }]}>Add to {category}</Text>
       <View style={s.inputRow}>
         <TextInput
           value={name}
@@ -91,8 +94,8 @@ export function ExerciseCustomAddRow({
             if (error) setError(null);
           }}
           placeholder="Exercise name"
-          placeholderTextColor={textFaintColor}
-          style={[s.input, { color: textColor, borderColor }]}
+          placeholderTextColor={C.secondary}
+          style={[s.input, { color: C.label, backgroundColor: C.raised }]}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="done"
@@ -104,21 +107,21 @@ export function ExerciseCustomAddRow({
           disabled={saving}
           style={({ pressed }) => [
             s.saveBtn,
-            { backgroundColor: accentColor },
+            { backgroundColor: C.btn },
             pressed && { opacity: 0.9 },
             saving && { opacity: 0.7 },
           ]}
         >
           {saving ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={C.btnText} />
           ) : (
-            <Ionicons name="checkmark" size={18} color="#fff" />
+            <Ionicons name="checkmark" size={18} color={C.btnText} />
           )}
         </Pressable>
       </View>
-      {error ? <Text style={[s.error, { color: accentColor }]}>{error}</Text> : null}
+      {error ? <Text style={[s.error, { color: C.danger }]}>{error}</Text> : null}
       <Pressable onPress={handleClose} hitSlop={8}>
-        <Text style={[s.cancel, { color: textFaintColor }]}>Cancel</Text>
+        <Text style={[s.cancel, { color: C.secondary }]}>Cancel</Text>
       </Pressable>
     </View>
   );
@@ -132,33 +135,29 @@ const s = StyleSheet.create({
     gap: 8,
     minHeight: 44,
     marginTop: 8,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
   },
   triggerText: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2 },
   form: {
     marginTop: 8,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
     padding: 12,
     gap: 10,
   },
   formLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    fontWeight: '600',
   },
   inputRow: { flexDirection: 'row', gap: 8 },
   input: {
     flex: 1,
     height: 44,
     borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
-    fontSize: 16,
-    fontWeight: '500',
+    paddingVertical: 0,
+    fontSize: 17,
   },
   saveBtn: {
     width: 44,

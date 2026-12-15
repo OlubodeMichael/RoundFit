@@ -3,6 +3,8 @@ import {
   Award,
   Bell,
   BookOpen,
+  Camera,
+  ClipboardCheck,
   CreditCard,
   FileText,
   Flower2,
@@ -15,6 +17,8 @@ import {
   ShieldCheck,
   Sun,
   Trash2,
+  UserCog,
+  Layers,
 } from 'lucide-react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { usePostHog } from 'posthog-react-native';
@@ -22,6 +26,8 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CheckinModal } from '@/components/checkin/CheckinModal';
+import { DEV_PREVIEW_IMAGE, PhotoAnalysisModal } from '@/components/log/PhotoAnalysisModal';
 import { DeleteAccountModal } from '@/components/profile/DeleteAccountModal';
 import {
   ProfileDivider,
@@ -50,6 +56,8 @@ export default function ProfileScreen() {
   const { profile, avatarUrl, avatarLetter, updateProfile } = useProfile();
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [checkinPreviewOpen, setCheckinPreviewOpen] = useState(false);
+  const [photoPreviewOpen, setPhotoPreviewOpen] = useState(false);
 
   const { present, uploading, overlay } = useAvatarPhotoActions({
     avatarUrl,
@@ -90,67 +98,94 @@ export default function ProfileScreen() {
 
       {/* ── Account ───────────────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Account">
-        <ProfileRow P={P} icon={CreditCard} label="Subscription"
+        <ProfileRow P={P} icon={CreditCard} label="Subscription" iconBg="#F97316"
           onPress={() => router.push('/(tabs)/profile/subscription')} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={ShieldCheck} label="Password & Security"
+        <ProfileRow P={P} icon={ShieldCheck} label="Password & Security" iconBg="#007AFF"
           onPress={() => router.push('/(tabs)/profile/security')} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={CreditCard} label="Account & Data"
+        <ProfileRow P={P} icon={UserCog} label="Account & Data" iconBg="#8E8E93"
           onPress={() => router.push('/(tabs)/profile/account')} />
       </ProfileGroup>
 
       {/* ── Health & Devices ──────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Health & Devices">
-        <ProfileRow P={P} icon={HeartPulse} label="Apple Health & Devices"
+        <ProfileRow P={P} icon={HeartPulse} label="Apple Health & Devices" iconBg="#FF2D55"
           onPress={() => router.push('/(tabs)/profile/health')} />
       </ProfileGroup>
 
       {/* ── Achievements ──────────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Achievements">
-        <ProfileRow P={P} icon={Award} label="Badges"
+        <ProfileRow P={P} icon={Award} label="Badges" iconBg="#FF9F0A"
           onPress={() => router.push('/(tabs)/profile/badges')} />
       </ProfileGroup>
 
       {/* ── Tracking ──────────────────────────────────────────────────── */}
       {CYCLE_ENABLED && profile?.sex === 'female' && (
         <ProfileGroup P={P} title="Tracking">
-          <ProfileRow P={P} icon={Flower2} label="Cycle Tracking"
+          <ProfileRow P={P} icon={Flower2} label="Cycle Tracking" iconBg="#FF375F"
             onPress={() => router.push('/(tabs)/profile/cycle')} />
         </ProfileGroup>
       )}
 
       {/* ── Personalization ───────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Personalization">
-        <ProfileRow P={P} icon={Bell} label="Notifications"
+        <ProfileRow P={P} icon={Bell} label="Notifications" iconBg="#FF3B30"
           onPress={() => router.push('/(tabs)/profile/notifications')} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={Sun} label="Theme" value={themeLabel}
+        <ProfileRow P={P} icon={Sun} label="Theme" iconBg="#5856D6" value={themeLabel}
           onPress={() => router.push('/(tabs)/profile/theme')} />
       </ProfileGroup>
 
       {/* ── Support & Help ────────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Support & Help">
-        <ProfileRow P={P} icon={HelpCircle} label="Help Center"
+        <ProfileRow P={P} icon={HelpCircle} label="Help Center" iconBg="#0A84FF"
           onPress={() => router.push('/(tabs)/profile/help')} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={BookOpen} label="Health Sources"
+        <ProfileRow P={P} icon={BookOpen} label="Health Sources" iconBg="#30B0C7"
           onPress={() => router.push('/(tabs)/profile/sources')} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={Shield} label="Privacy Policy"
+        <ProfileRow P={P} icon={Shield} label="Privacy Policy" iconBg="#34C759"
           onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} />
         <ProfileDivider P={P} />
-        <ProfileRow P={P} icon={FileText} label="Terms of Service"
+        <ProfileRow P={P} icon={FileText} label="Terms of Service" iconBg="#8E8E93"
           onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} />
       </ProfileGroup>
 
       {/* Internal paywall preview — stripped from production builds. */}
+      {__DEV__ && (
+        <ProfileGroup P={P} title="Dev">
+          <ProfileRow
+            P={P}
+            icon={ClipboardCheck}
+            label="Daily Check-in"
+            onPress={() => setCheckinPreviewOpen(true)}
+          />
+          <ProfileDivider P={P} />
+          <ProfileRow
+            P={P}
+            icon={Camera}
+            label="AI Food Result"
+            onPress={() => setPhotoPreviewOpen(true)}
+          />
+          <ProfileDivider P={P} />
+          <ProfileRow
+            P={P}
+            icon={Layers}
+            label="Sheet gallery"
+            iconBg="#5856D6"
+            onPress={() => router.push('/(tabs)/profile/dev-sheets')}
+          />
+        </ProfileGroup>
+      )}
+
       {__DEV__ && (
         <ProfileGroup P={P} title="Paywall">
           <ProfileRow
             P={P}
             icon={PanelsTopLeft}
             label="Official Paywall"
+            iconBg="#AF52DE"
             onPress={() => router.push({ pathname: '/paywall', params: { source: 'settings' } })}
           />
           <ProfileDivider P={P} />
@@ -158,6 +193,7 @@ export default function ProfileScreen() {
             P={P}
             icon={Sparkles}
             label="New Paywall Design"
+            iconBg="#AF52DE"
             onPress={() => router.push('/new-paywall')}
           />
         </ProfileGroup>
@@ -185,6 +221,22 @@ export default function ProfileScreen() {
         its React parent, and a ScrollView's default keyboard handling spends the
         first tap closing the keyboard. Inside it, "Delete account permanently"
         needed two taps while the confirm field had focus. */}
+    {__DEV__ && (
+      <CheckinModal
+        visible={checkinPreviewOpen}
+        onClose={() => setCheckinPreviewOpen(false)}
+        preview
+      />
+    )}
+    {__DEV__ && (
+      <PhotoAnalysisModal
+        visible={photoPreviewOpen}
+        imageUri={DEV_PREVIEW_IMAGE}
+        base64Image=""
+        onClose={() => setPhotoPreviewOpen(false)}
+        devPreview
+      />
+    )}
     <DeleteAccountModal
       visible={deleteModalOpen}
       onClose={() => setDeleteModalOpen(false)}

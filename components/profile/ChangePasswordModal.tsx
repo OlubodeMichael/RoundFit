@@ -1,9 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +11,7 @@ import {
 } from 'react-native';
 
 import { AppModal } from '@/components/ui/AppModal';
+import { SheetButton, SheetGroup, sheetColors, type SheetColors } from '@/components/ui/sheet-kit';
 import { useToast } from '@/components/ui/Toast';
 import { useTheme } from '@/hooks/use-theme';
 import { apiFetch } from '@/utils/api';
@@ -36,25 +35,9 @@ export interface ChangePasswordModalProps {
   onClose: () => void;
 }
 
-interface Palette {
-  hi: string;
-  mid: string;
-  lo: string;
-  isDark: boolean;
-}
-
-function useModalPalette(isDark: boolean): Palette {
-  return {
-    hi:     isDark ? '#F4F4F5' : '#111111',
-    mid:    isDark ? '#909096' : '#6B7280',
-    lo:     isDark ? '#2A2A32' : '#EBEBEB',
-    isDark,
-  };
-}
-
 export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalProps) {
   const { isDark } = useTheme();
-  const P = useModalPalette(isDark);
+  const C = sheetColors(isDark);
   const toast = useToast();
 
   const [current, setCurrent] = useState('');
@@ -138,49 +121,33 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
     <AppModal
       visible={visible}
       onClose={handleClose}
-      sheetHeight={0.88}
+      title={done ? undefined : 'Change password'}
+      sheetHeight="auto"
       keyboardAvoiding
       dismissGestureArea="sheet"
     >
       {done ? (
         <View style={s.successWrap}>
           <View style={s.successIcon}>
-            <Ionicons name="checkmark-circle-outline" size={40} color="#22C55E" />
+            <Ionicons name="checkmark" size={40} color="#FFFFFF" />
           </View>
-          <Text style={[s.successTitle, { color: P.hi }]}>Password updated</Text>
-          <Text style={[s.successSub, { color: P.mid }]}>
+          <Text style={[s.successTitle, { color: C.label }]}>Password updated</Text>
+          <Text style={[s.successSub, { color: C.secondary }]}>
             Your password has been changed successfully.
           </Text>
-          <TouchableOpacity style={s.submitBtn} activeOpacity={0.85} onPress={handleClose}>
-            <Text style={s.submitText}>Done</Text>
-          </TouchableOpacity>
+          <SheetButton label="Done" onPress={handleClose} style={s.successBtn} />
         </View>
       ) : (
         <>
           <ScrollView
+            style={s.scrollView}
             contentContainerStyle={s.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={s.modalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.eyebrow}>SECURITY</Text>
-                <Text style={[s.modalTitle, { color: P.hi }]}>Change password</Text>
-                <Text style={[s.sub, { color: P.mid }]}>
-                  Enter your current password, then choose a new one.
-                </Text>
-              </View>
-              <Pressable
-                onPress={handleClose}
-                disabled={loading}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                hitSlop={10}
-                style={[s.closeBtn, { backgroundColor: P.isDark ? '#252530' : '#ECEAE6' }]}
-              >
-                <Text style={[s.closeBtnText, { color: P.mid }]}>✕</Text>
-              </Pressable>
-            </View>
+            <Text style={[s.sub, { color: C.secondary }]}>
+              Enter your current password, then choose a new one.
+            </Text>
 
             {!!apiError && (
               <TouchableOpacity
@@ -188,8 +155,8 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
                 activeOpacity={0.8}
                 style={s.errorBanner}
               >
-                <Ionicons name="alert-circle" size={15} color="#EF4444" />
-                <Text style={s.errorBannerText}>{apiError}</Text>
+                <Ionicons name="alert-circle" size={18} color={C.danger} />
+                <Text style={[s.errorBannerText, { color: C.danger }]}>{apiError}</Text>
               </TouchableOpacity>
             )}
 
@@ -200,7 +167,7 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
               show={showCur}
               onToggleShow={() => setShowCur(v => !v)}
               underline={underlineCur}
-              lo={P.lo} hi={P.hi} mid={P.mid}
+              C={C}
               placeholder="Your current password"
               onFocus={() => setFocused('current')}
               onBlur={() => setFocused(null)}
@@ -214,7 +181,7 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
               show={showNew}
               onToggleShow={() => setShowNew(v => !v)}
               underline={underlineNew}
-              lo={P.lo} hi={P.hi} mid={P.mid}
+              C={C}
               placeholder="8+ characters"
               onFocus={() => setFocused('password')}
               onBlur={() => setFocused(null)}
@@ -222,23 +189,23 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
             />
 
             {touchedNew && (
-              <View style={s.rulesList}>
+              <SheetGroup style={s.rulesList}>
                 {RULES.map(rule => {
                   const passed = rule.test(password);
                   return (
                     <View key={rule.key} style={s.ruleRow}>
                       <Ionicons
                         name={passed ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={14}
-                        color={passed ? '#22C55E' : P.mid}
+                        size={18}
+                        color={passed ? '#34C759' : C.tertiary}
                       />
-                      <Text style={[s.ruleText, { color: passed ? '#22C55E' : P.mid }]}>
+                      <Text style={[s.ruleText, { color: passed ? C.label : C.secondary }]}>
                         {rule.label}
                       </Text>
                     </View>
                   );
                 })}
-              </View>
+              </SheetGroup>
             )}
 
             <PasswordField
@@ -248,7 +215,7 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
               show={showCon}
               onToggleShow={() => setShowCon(v => !v)}
               underline={underlineCon}
-              lo={P.lo} hi={P.hi} mid={P.mid}
+              C={C}
               placeholder="Repeat new password"
               onFocus={() => setFocused('confirm')}
               onBlur={() => { setFocused(null); setTouchedCon(true); }}
@@ -258,30 +225,18 @@ export function ChangePasswordModal({ visible, onClose }: ChangePasswordModalPro
             />
 
             {mismatch && (
-              <Text style={s.inlineError}>Passwords do not match.</Text>
+              <Text style={[s.inlineError, { color: C.danger }]}>Passwords do not match.</Text>
             )}
           </ScrollView>
 
-          <View style={[s.footer, { borderTopColor: P.lo }]}>
-            <TouchableOpacity
-              style={[s.cancelBtn, { borderColor: P.lo }]}
-              onPress={handleClose}
-              disabled={loading}
-              activeOpacity={0.8}
-            >
-              <Text style={[s.cancelText, { color: P.hi }]}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[s.submitBtn, !canSubmit && s.submitBtnDisabled]}
+          <View style={s.footer}>
+            <SheetButton
+              label="Update password"
               onPress={handleSave}
               disabled={!canSubmit}
-              activeOpacity={0.85}
-            >
-              {loading
-                ? <ActivityIndicator size="small" color="#FFF" />
-                : <Text style={s.submitText}>Update password</Text>
-              }
-            </TouchableOpacity>
+              loading={loading}
+            />
+            <SheetButton label="Cancel" variant="secondary" onPress={handleClose} disabled={loading} />
           </View>
         </>
       )}
@@ -296,9 +251,7 @@ interface PasswordFieldProps {
   show:             boolean;
   onToggleShow:     () => void;
   underline:        Animated.Value;
-  lo:               string;
-  hi:               string;
-  mid:              string;
+  C:                SheetColors;
   placeholder:      string;
   onFocus:          () => void;
   onBlur:           () => void;
@@ -309,19 +262,19 @@ interface PasswordFieldProps {
 
 function PasswordField({
   label, value, onChangeText, show, onToggleShow,
-  underline, lo, hi, mid, placeholder,
+  underline, C, placeholder,
   onFocus, onBlur, mismatch, returnKeyType, onSubmitEditing,
 }: PasswordFieldProps) {
   return (
     <View style={s.fieldWrap}>
-      <Text style={[s.fieldLabel, { color: mid }]}>{label}</Text>
-      <View style={s.fieldInner}>
+      <Text style={[s.fieldLabel, { color: C.secondary }]}>{label}</Text>
+      <View style={[s.fieldInner, { backgroundColor: C.track }]}>
         <TextInput
-          style={[s.fieldInput, { color: hi }]}
+          style={[s.fieldInput, { color: C.label }]}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={lo}
+          placeholderTextColor={C.tertiary}
           secureTextEntry={!show}
           autoCapitalize="none"
           autoCorrect={false}
@@ -329,15 +282,20 @@ function PasswordField({
           onBlur={onBlur}
           returnKeyType={returnKeyType}
           onSubmitEditing={onSubmitEditing}
+          accessibilityLabel={label}
         />
-        <TouchableOpacity onPress={onToggleShow} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={18} color={mid} />
+        <TouchableOpacity
+          onPress={onToggleShow}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel={show ? 'Hide password' : 'Show password'}
+        >
+          <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={C.secondary} />
         </TouchableOpacity>
-      </View>
-      <View style={[s.underlineTrack, { backgroundColor: lo }]}>
         <Animated.View
+          pointerEvents="none"
           style={[s.underlineFill, {
-            backgroundColor: mismatch ? '#EF4444' : O,
+            backgroundColor: mismatch ? C.danger : O,
             width: underline.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
           }]}
         />
@@ -349,132 +307,56 @@ function PasswordField({
 const s = StyleSheet.create({
   scroll: {
     paddingHorizontal: 20,
-    paddingTop: 4,
-    paddingBottom: 24,
-    gap: 20,
+    paddingTop: 0,
+    paddingBottom: 12,
+    gap: 18,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 4,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-    color: O,
-    marginBottom: 4,
-  },
-  modalTitle: {
-    fontFamily: 'Syne_700Bold',
-    fontSize: 26,
-    letterSpacing: -0.6,
-    marginBottom: 6,
-  },
-  sub: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  sub: { fontSize: 17, lineHeight: 23, letterSpacing: -0.4, marginTop: -6 },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: 'rgba(239,68,68,0.10)',
-  },
-  errorBannerText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#EF4444',
-    lineHeight: 19,
-  },
-  fieldWrap: { gap: 0 },
-  fieldInner: { flexDirection: 'row', alignItems: 'center', paddingBottom: 8 },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-    marginBottom: 8,
-  },
-  fieldInput: { flex: 1, fontSize: 17, fontWeight: '600', letterSpacing: -0.2 },
-  underlineTrack: { height: 1.5, overflow: 'hidden' },
-  underlineFill: { height: 1.5 },
-  rulesList: { gap: 8, paddingLeft: 2, marginTop: -8 },
-  ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ruleText: { fontSize: 13, fontWeight: '500' },
-  inlineError: { fontSize: 13, color: '#EF4444', fontWeight: '500', marginTop: -12 },
-  footer: {
-    flexDirection: 'row',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,59,48,0.10)',
   },
-  cancelBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+  errorBannerText: { flex: 1, fontSize: 15, fontWeight: '500', lineHeight: 20 },
+  fieldWrap: { gap: 8 },
+  fieldLabel: { fontSize: 15, fontWeight: '500', paddingHorizontal: 4 },
+  fieldInner: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: { fontSize: 15, fontWeight: '700' },
-  submitBtn: {
-    flex: 1.4,
     height: 52,
-    borderRadius: 14,
-    backgroundColor: O,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    overflow: 'hidden',
+    gap: 10,
   },
-  submitBtnDisabled: { opacity: 0.45 },
-  submitText: {
-    color: '#FFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
+  fieldInput: { flex: 1, fontSize: 17, height: 52, paddingVertical: 0, textAlignVertical: 'center' },
+  underlineFill: { position: 'absolute', left: 0, bottom: 0, height: 2 },
+  rulesList: { gap: 10, paddingVertical: 14, paddingHorizontal: 16, marginTop: -6 },
+  ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  ruleText: { fontSize: 15 },
+  inlineError: { fontSize: 15, fontWeight: '500', marginTop: -10, paddingHorizontal: 4 },
+  footer: { gap: 2, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 8 },
+  scrollView: { flexGrow: 0, flexShrink: 1 },
   successWrap: {
-    flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 28,
-    gap: 16,
+    paddingTop: 24,
+    paddingHorizontal: 24,
+    gap: 12,
   },
   successIcon: {
     width: 80,
     height: 80,
-    borderRadius: 24,
+    borderRadius: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(34,197,94,0.12)',
+    backgroundColor: '#34C759',
+    marginBottom: 4,
   },
-  successTitle: {
-    fontFamily: 'Syne_700Bold',
-    fontSize: 24,
-    letterSpacing: -0.5,
-    textAlign: 'center',
-  },
-  successSub: {
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    marginBottom: 8,
-  },
+  successTitle: { fontSize: 24, fontWeight: '700', letterSpacing: -0.6, textAlign: 'center' },
+  successSub: { fontSize: 17, lineHeight: 23, letterSpacing: -0.4, textAlign: 'center' },
+  successBtn: { alignSelf: 'stretch', marginTop: 12 },
 });

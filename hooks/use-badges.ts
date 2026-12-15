@@ -15,6 +15,7 @@ export interface UserBadge extends BadgeDef {
   earned: boolean;
   earned_at: string | null;
   times_earned: number;
+  progress: { current: number; target: number } | null;
 }
 
 function toUserBadges(payload: BadgesCachePayload | null): UserBadge[] {
@@ -26,6 +27,7 @@ function toUserBadges(payload: BadgesCachePayload | null): UserBadge[] {
       earned: !!remote?.earned,
       earned_at: remote?.earned_at ?? null,
       times_earned: remote?.times_earned ?? 0,
+      progress: remote?.progress ?? null,
     };
   });
 }

@@ -7,16 +7,18 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { SheetButton, useSheetColors } from '@/components/ui/sheet-kit';
 import { usePalette } from '@/lib/log-theme';
 import { useExerciseLibrary } from '@/hooks/use-exercise-library';
 import { ExerciseCustomAddRow } from './ExerciseCustomAddRow';
-import { ExerciseOptionGroup } from './ExerciseOptionGroup';
+import { CurvedItem, CurvedScroll } from '@/components/ui/CurvedScroll';
+import { getExerciseCategoryAppearance } from '@/constants/exercise-category-icons';
+import { ExerciseOptionRow } from './ExerciseOptionRow';
 import { ExercisePickerFilters } from './ExercisePickerFilters';
 import { MuscleGroupBanner } from './MuscleGroupBanner';
 import type { WorkoutType } from './types';
@@ -46,6 +48,7 @@ export type ExercisePickerProps = SingleProps | MultiProps;
 export function ExercisePicker(props: ExercisePickerProps) {
   const { visible, workoutType, onClose, title = 'Choose exercise' } = props;
   const P = usePalette();
+  const C = useSheetColors();
   const insets = useSafeAreaInsets();
 
   const [search, setSearch] = useState('');
@@ -134,33 +137,27 @@ export function ExercisePicker(props: ExercisePickerProps) {
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        style={[s.root, { backgroundColor: P.bg }]}
+        style={[s.root, { backgroundColor: C.bg }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={[s.header, { borderBottomColor: P.hair }]}>
-          <TouchableOpacity onPress={onClose} hitSlop={10} style={s.hdrBtn} accessibilityLabel="Close">
-            <Ionicons name="close" size={22} color={P.text} />
-          </TouchableOpacity>
-          <View style={s.hdrCenter}>
-            <Text style={[s.hdrTitle, { color: P.text }]}>{title}</Text>
-            {props.mode === 'multi' && selectionCount > 0 && (
-              <View style={[s.hdrBadge, { backgroundColor: P.workoutSoft }]}>
-                <Text style={[s.hdrBadgeText, { color: P.workout }]}>{selectionCount}</Text>
-              </View>
+        <View style={s.header}>
+          <View style={s.hdrCopy}>
+            <Text style={[s.hdrTitle, { color: C.label }]}>{title}</Text>
+            {props.mode === 'multi' && (
+              <Text style={[s.hdrSub, { color: C.secondary }]}>
+                {selectionCount > 0 ? `${selectionCount} selected` : 'Pick one or more'}
+              </Text>
             )}
           </View>
-          {props.mode === 'multi' ? (
-            <TouchableOpacity
-              onPress={handleConfirmMulti}
-              hitSlop={10}
-              style={s.hdrBtn}
-              accessibilityLabel="Confirm selection"
-            >
-              <Text style={[s.hdrDone, { color: P.workout }]}>Done</Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={s.hdrBtn} />
-          )}
+          <Pressable
+            onPress={onClose}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            style={({ pressed }) => [s.closeBtn, { backgroundColor: C.track }, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name="close" size={20} color={C.label} />
+          </Pressable>
         </View>
 
         <View style={s.filters}>
@@ -182,25 +179,28 @@ export function ExercisePicker(props: ExercisePickerProps) {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              style={s.selectedScroll}
               contentContainerStyle={s.selectedRow}
             >
               {Array.from(localSelected).map((name) => (
                 <Pressable
                   key={name}
                   onPress={() => handleTap(name)}
-                  style={[s.selectedPill, { backgroundColor: P.workoutSoft, borderColor: P.workout }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${name}`}
+                  style={[s.selectedPill, { backgroundColor: C.btn }]}
                 >
-                  <Text style={[s.selectedPillText, { color: P.workout }]} numberOfLines={1}>
+                  <Text style={[s.selectedPillText, { color: C.btnText }]} numberOfLines={1}>
                     {name}
                   </Text>
-                  <Ionicons name="close" size={12} color={P.workout} />
+                  <Ionicons name="close" size={14} color={C.btnText} />
                 </Pressable>
               ))}
             </ScrollView>
           )}
         </View>
 
-        <ScrollView
+        <CurvedScroll
           style={s.list}
           contentContainerStyle={[s.listContent, { paddingBottom: insets.bottom + (props.mode === 'multi' ? 88 : 24) }]}
           showsVerticalScrollIndicator={false}
@@ -208,13 +208,11 @@ export function ExercisePicker(props: ExercisePickerProps) {
         >
           {visibleLibrary.length === 0 ? (
             <View style={s.emptyState}>
-              <View style={[s.emptyIcon, { backgroundColor: P.sunken }]}>
-                <Ionicons name="search-outline" size={22} color={P.textFaint} />
-              </View>
-              <Text style={[s.emptyTitle, { color: P.text }]}>
+              <Ionicons name="search" size={28} color={C.tertiary} />
+              <Text style={[s.emptyTitle, { color: C.label }]}>
                 {search ? 'No matches found' : 'No exercises here'}
               </Text>
-              <Text style={[s.emptySub, { color: P.textFaint }]}>
+              <Text style={[s.emptySub, { color: C.secondary }]}>
                 {search
                   ? `Nothing matched "${search}". Try another term or add one below.`
                   : 'Pick a category above or add your own exercise.'}
@@ -234,24 +232,32 @@ export function ExercisePicker(props: ExercisePickerProps) {
               )}
             </View>
           ) : (
-            visibleLibrary.map((section) => (
-              <View key={section.category} style={s.section}>
+            visibleLibrary.flatMap((section) => [
+              <CurvedItem key={`h-${section.category}`} style={s.sectionHead}>
                 <MuscleGroupBanner category={section.category} />
-                <ExerciseOptionGroup
-                  category={section.category}
-                  exercises={section.exercises}
-                  selectedNames={selectedSet}
-                  mode={props.mode}
-                  onToggle={handleTap}
-                  accentColor={P.workout}
-                  accentSoft={P.workoutSoft}
-                  textColor={P.text}
-                  textFaintColor={P.textFaint}
-                  borderColor={P.cardEdge}
-                  surfaceColor={P.card}
-                  customNames={customNames}
-                  onRemoveCustom={handleRemoveCustom}
-                />
+              </CurvedItem>,
+              ...section.exercises.map((name) => (
+                <CurvedItem key={`e-${section.category}-${name}`} style={s.item}>
+                  <ExerciseOptionRow
+                    card
+                    name={name}
+                    icon={getExerciseCategoryAppearance(section.category).icon}
+                    iconAccent={C.accent}
+                    selected={selectedSet.has(name)}
+                    mode={props.mode}
+                    onPress={() => handleTap(name)}
+                    accentColor={C.accent}
+                    accentSoft={C.track}
+                    textColor={C.label}
+                    textFaintColor={C.secondary}
+                    borderColor={C.hair}
+                    surfaceColor={C.track}
+                    isCustom={customNames.has(name)}
+                    onRemove={customNames.has(name) ? () => handleRemoveCustom(name) : undefined}
+                  />
+                </CurvedItem>
+              )),
+              <CurvedItem key={`a-${section.category}`}>
                 <ExerciseCustomAddRow
                   category={section.category}
                   onAdd={handleAddCustom}
@@ -261,39 +267,22 @@ export function ExercisePicker(props: ExercisePickerProps) {
                   textColor={P.text}
                   textFaintColor={P.textFaint}
                 />
-              </View>
-            ))
+              </CurvedItem>,
+            ])
           )}
-        </ScrollView>
+        </CurvedScroll>
 
         {props.mode === 'multi' && (
           <View
             style={[
               s.bottomBar,
-              {
-                backgroundColor: P.card,
-                borderTopColor: P.hair,
-                paddingBottom: insets.bottom + 10,
-              },
+              { backgroundColor: C.bg, borderTopColor: C.hair, paddingBottom: insets.bottom + 10 },
             ]}
           >
-            <View style={[s.bottomCount, { backgroundColor: P.workoutSoft }]}>
-              <Text style={[s.bottomCountNum, { color: P.workout }]}>{selectionCount}</Text>
-              <Text style={[s.bottomCountLbl, { color: P.workout }]}>picked</Text>
-            </View>
-            <Pressable
+            <SheetButton
+              label={selectionCount > 0 ? `Add ${selectionCount} exercise${selectionCount === 1 ? '' : 's'}` : 'Done'}
               onPress={handleConfirmMulti}
-              style={({ pressed }) => [
-                s.bottomCta,
-                { backgroundColor: P.workout },
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <Text style={s.bottomCtaText}>
-                {selectionCount > 0 ? `Add ${selectionCount} exercise${selectionCount === 1 ? '' : 's'}` : 'Done'}
-              </Text>
-              <Ionicons name="checkmark" size={16} color="#fff" />
-            </Pressable>
+            />
           </View>
         )}
       </KeyboardAvoidingView>
@@ -305,89 +294,47 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
-  hdrBtn: { minWidth: 60, alignItems: 'center', justifyContent: 'center' },
-  hdrCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  hdrTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
-  hdrBadge: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  hdrBadgeText: { fontSize: 12, fontWeight: '800' },
-  hdrDone: { fontSize: 15, fontWeight: '800' },
+  hdrCopy: { flex: 1 },
+  hdrTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -0.8 },
+  hdrSub: { fontSize: 15, fontWeight: '500', marginTop: 2 },
+  closeBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
 
   filters: { paddingHorizontal: 20, paddingTop: 14, gap: 10 },
+  selectedScroll: { flexGrow: 0, flexShrink: 0 },
   selectedRow: { gap: 8 },
   selectedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    height: 32,
+    borderRadius: 16,
     maxWidth: 200,
   },
-  selectedPillText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  selectedPillText: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
 
   list: { flex: 1 },
   listContent: { paddingHorizontal: 20, paddingTop: 6 },
-  section: { marginTop: 18 },
+  sectionHead: { marginTop: 22 },
+  item: { marginBottom: 8 },
   addCustomWrap: { marginTop: 16, width: '100%' },
 
   emptyState: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 24, gap: 10 },
-  emptyIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
-  emptySub: { fontSize: 13, fontWeight: '500', textAlign: 'center', lineHeight: 19 },
+  emptyTitle: { fontSize: 17, fontWeight: '600', letterSpacing: -0.3 },
+  emptySub: { fontSize: 15, textAlign: 'center', lineHeight: 20 },
 
   bottomBar: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    flexDirection: 'row',
-    gap: 10,
     paddingHorizontal: 20,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  bottomCount: {
-    width: 72,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0,
-  },
-  bottomCountNum: {
-    fontFamily: 'BarlowCondensed_800ExtraBold',
-    fontSize: 26,
-    lineHeight: 26,
-  },
-  bottomCountLbl: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' },
-  bottomCta: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 14,
-    minHeight: 50,
-  },
-  bottomCtaText: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
 });

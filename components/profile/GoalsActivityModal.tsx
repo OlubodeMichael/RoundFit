@@ -1,33 +1,35 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  type ViewStyle,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AppModal } from '@/components/ui/AppModal';
+import {
+  SheetButton,
+  SheetDivider,
+  SheetGroup,
+  SheetLabel,
+  sheetColors,
+  type SheetColors,
+} from '@/components/ui/sheet-kit';
 import { normaliseGoal, type UserProfile } from '@/context/auth-context';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
-const O = '#F97316';
 
 type GoalValue = UserProfile['goal'];
+
+/** Ordered goal picks (first = primary). Only the primary reaches the profile. */
+const GOALS_KEY = '@roundfit/goals_v1';
 type ActivityValue = UserProfile['activityLevel'];
 
 interface GoalOption {
   label: string;
   value: GoalValue;
   icon: IoniconsName;
+  color: string;
 }
 
 interface ActivityOption {
@@ -39,10 +41,10 @@ interface ActivityOption {
 }
 
 const GOAL_OPTIONS: GoalOption[] = [
-  { label: 'Lose weight',  value: 'lose_weight',  icon: 'trending-down-outline' },
-  { label: 'Build muscle', value: 'build_muscle', icon: 'barbell-outline'       },
-  { label: 'Boost energy', value: 'boost_energy', icon: 'flash-outline'         },
-  { label: 'Maintain',     value: 'maintain',     icon: 'pulse-outline'         },
+  { label: 'Lose weight',  value: 'lose_weight',  icon: 'trending-down', color: '#FF9500' },
+  { label: 'Build muscle', value: 'build_muscle', icon: 'barbell',       color: '#5856D6' },
+  { label: 'Boost energy', value: 'boost_energy', icon: 'flash',         color: '#FFCC00' },
+  { label: 'Maintain',     value: 'maintain',     icon: 'pulse',         color: '#34C759' },
 ];
 
 const ACTIVITY_OPTIONS: ActivityOption[] = [
@@ -64,90 +66,18 @@ function parseActivity(value: UserProfile['activityLevel'] | undefined): Activit
   return 'lightly_active';
 }
 
-interface Palette {
-  hi: string;
-  mid: string;
-  lo: string;
-  sunken: string;
-  accentSoft: string;
-  edge: string;
-  isDark: boolean;
-}
-
-function useModalPalette(isDark: boolean): Palette {
-  return {
-    hi:         isDark ? '#F4F4F5' : '#111111',
-    mid:        isDark ? '#909096' : '#6B7280',
-    lo:         isDark ? '#2A2A32' : '#EBEBEB',
-    sunken:     isDark ? '#141519' : '#F3F3F5',
-    accentSoft: isDark ? 'rgba(249,115,22,0.12)' : 'rgba(249,115,22,0.07)',
-    edge:       isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)',
-    isDark,
-  };
-}
-
-function selectionStyle(active: boolean, P: Palette): ViewStyle {
-  if (active) {
-    return {
-      backgroundColor: P.accentSoft,
-      borderColor: O,
-      borderWidth: 2,
-      ...Platform.select({
-        ios: {
-          shadowColor: O,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.22,
-          shadowRadius: 10,
-        },
-        android: { elevation: 3 },
-      }),
-    };
-  }
-  return {
-    backgroundColor: P.sunken,
-    borderColor: P.edge,
-    borderWidth: 2,
-  };
-}
-
-function SectionEyebrow({ label, color, style }: { label: string; color: string; style?: object }) {
+function IntensityBars({ count, C }: { count: number; C: SheetColors }) {
   return (
-    <Text style={[s.sectionEyebrow, { color }, style]}>
-      {label.toUpperCase()}
-    </Text>
-  );
-}
-
-function SelectionCheck({ visible, P }: { visible: boolean; P: Palette }) {
-  if (!visible) return null;
-  return (
-    <View style={[s.checkBadge, { borderColor: P.isDark ? '#1C1D23' : '#FFFFFF' }]}>
-      <Ionicons name="checkmark" size={11} color="#FFF" />
-    </View>
-  );
-}
-
-function IntensityBars({ count, active, P }: { count: number; active: boolean; P: Palette }) {
-  return (
-    <View style={s.barsRow}>
-      {[1, 2, 3, 4].map((n) => {
-        const filled = n <= count;
-        const h = filled ? 6 + n * 3 : 6;
-        return (
-          <View
-            key={n}
-            style={[
-              s.bar,
-              {
-                height: h,
-                backgroundColor: filled
-                  ? (active ? O : (P.isDark ? '#505058' : '#C0C0C8'))
-                  : (P.isDark ? '#252530' : '#E5E5EA'),
-              },
-            ]}
-          />
-        );
-      })}
+    <View style={s.barsRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {[1, 2, 3, 4].map((n) => (
+        <View
+          key={n}
+          style={[
+            s.bar,
+            { height: 5 + n * 3, backgroundColor: n <= count ? C.label : C.hair },
+          ]}
+        />
+      ))}
     </View>
   );
 }
@@ -155,59 +85,58 @@ function IntensityBars({ count, active, P }: { count: number; active: boolean; P
 function GoalTile({
   option,
   active,
+  primary,
   onPress,
-  P,
+  C,
 }: {
   option: GoalOption;
   active: boolean;
+  primary: boolean;
   onPress: () => void;
-  P: Palette;
+  C: SheetColors;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
-      accessibilityLabel={option.label}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: active }}
+      accessibilityLabel={primary ? `${option.label}, primary goal` : option.label}
       style={({ pressed }) => [
         s.goalTile,
-        selectionStyle(active, P),
+        { backgroundColor: C.track, borderColor: active ? C.label : 'transparent' },
         pressed && s.pressed,
       ]}
     >
-      <SelectionCheck visible={active} P={P} />
-      <View
-        style={[
-          s.goalIconWrap,
-          { backgroundColor: active ? 'rgba(249,115,22,0.18)' : (P.isDark ? '#1C1D23' : '#FFFFFF') },
-        ]}
-      >
-        <Ionicons name={option.icon} size={18} color={active ? O : P.mid} />
+      <View style={[s.goalIconWrap, { backgroundColor: option.color }]}>
+        <Ionicons name={option.icon} size={17} color="#FFFFFF" />
       </View>
-      <Text
-        style={[
-          s.goalLabel,
-          { color: active ? P.hi : P.mid },
-          active && s.goalLabelActive,
-        ]}
-        numberOfLines={2}
-      >
-        {option.label}
-      </Text>
+      <View style={s.goalCopy}>
+        <Text style={[s.goalLabel, { color: C.label }]} numberOfLines={1}>
+          {option.label}
+        </Text>
+        {primary ? (
+          <Text style={[s.goalPrimary, { color: C.accent }]}>Primary</Text>
+        ) : null}
+      </View>
+      {active ? (
+        <Ionicons name="checkmark-circle" size={20} color={C.label} />
+      ) : (
+        <Ionicons name="ellipse-outline" size={20} color={C.tertiary} />
+      )}
     </Pressable>
   );
 }
 
-function ActivityCard({
+function ActivityRow({
   option,
   active,
   onPress,
-  P,
+  C,
 }: {
   option: ActivityOption;
   active: boolean;
   onPress: () => void;
-  P: Palette;
+  C: SheetColors;
 }) {
   return (
     <Pressable
@@ -215,28 +144,14 @@ function ActivityCard({
       accessibilityRole="radio"
       accessibilityState={{ selected: active }}
       accessibilityLabel={`${option.label}, ${option.sub}`}
-      style={({ pressed }) => [
-        s.activityCard,
-        selectionStyle(active, P),
-        pressed && s.pressed,
-      ]}
+      style={({ pressed }) => [s.activityRow, pressed && { opacity: 0.6 }]}
     >
-      <SelectionCheck visible={active} P={P} />
-      <View style={s.activityTop}>
-        <View
-          style={[
-            s.activityIconWrap,
-            { backgroundColor: active ? 'rgba(249,115,22,0.18)' : (P.isDark ? '#1C1D23' : '#FFFFFF') },
-          ]}
-        >
-          <Ionicons name={option.icon} size={17} color={active ? O : P.mid} />
-        </View>
-        <IntensityBars count={option.bars} active={active} P={P} />
+      <IntensityBars count={option.bars} C={C} />
+      <View style={s.activityCopy}>
+        <Text style={[s.activityLabel, { color: C.label }]}>{option.label}</Text>
+        <Text style={[s.activitySub, { color: C.secondary }]}>{option.sub}</Text>
       </View>
-      <Text style={[s.activityLabel, { color: active ? P.hi : P.mid }, active && s.activityLabelActive]}>
-        {option.label}
-      </Text>
-      <Text style={[s.activitySub, { color: P.mid }]}>{option.sub}</Text>
+      {active ? <Ionicons name="checkmark" size={22} color={C.accent} /> : null}
     </Pressable>
   );
 }
@@ -248,25 +163,57 @@ export interface GoalsActivityModalProps {
 
 export function GoalsActivityModal({ visible, onClose }: GoalsActivityModalProps) {
   const { isDark } = useTheme();
-  const P = useModalPalette(isDark);
+  const C = sheetColors(isDark);
   const { profile, updateProfile } = useProfile();
 
   const [saving, setSaving] = useState(false);
-  const [goal, setGoal] = useState<GoalValue>(() => normaliseGoal(profile?.goal ?? 'maintain'));
+  const [goals, setGoals] = useState<GoalValue[]>(() => [normaliseGoal(profile?.goal ?? 'maintain')]);
+  const [savedGoals, setSavedGoals] = useState<GoalValue[]>(goals);
+  const goal = goals[0];
   const [activityLevel, setActivityLevel] = useState<ActivityValue>(() =>
     parseActivity(profile?.activityLevel),
   );
 
   useEffect(() => {
     if (!visible || !profile) return;
-    setGoal(normaliseGoal(profile.goal ?? 'maintain'));
+    const primary = normaliseGoal(profile.goal ?? 'maintain');
+    setGoals([primary]);
+    setSavedGoals([primary]);
     setActivityLevel(parseActivity(profile.activityLevel));
+    let cancelled = false;
+    AsyncStorage.getItem(GOALS_KEY).then((raw) => {
+      if (cancelled || !raw) return;
+      try {
+        const stored = (JSON.parse(raw) as string[]).map(normaliseGoal);
+        // Trust the stored set only while its primary still matches the profile.
+        if (stored[0] === primary) {
+          const unique = stored.filter((g, i) => stored.indexOf(g) === i);
+          setGoals(unique);
+          setSavedGoals(unique);
+        }
+      } catch { /* keep profile goal */ }
+    });
+    return () => { cancelled = true; };
   }, [visible, profile]);
 
   const isDirty = useMemo(() => {
     if (!profile) return false;
-    return goal !== profile.goal || activityLevel !== profile.activityLevel;
-  }, [profile, goal, activityLevel]);
+    return (
+      goal !== profile.goal ||
+      activityLevel !== profile.activityLevel ||
+      goals.join(',') !== savedGoals.join(',')
+    );
+  }, [profile, goal, goals, savedGoals, activityLevel]);
+
+  function toggleGoal(value: GoalValue) {
+    setGoals((prev) => {
+      if (prev.includes(value)) {
+        // Keep at least one goal; removing the primary promotes the next pick.
+        return prev.length > 1 ? prev.filter((g) => g !== value) : prev;
+      }
+      return [...prev, value];
+    });
+  }
 
   const canSave = isDirty && !saving;
 
@@ -275,6 +222,8 @@ export function GoalsActivityModal({ visible, onClose }: GoalsActivityModalProps
     setSaving(true);
     try {
       await updateProfile({ goal, activityLevel });
+      await AsyncStorage.setItem(GOALS_KEY, JSON.stringify(goals));
+      setSavedGoals(goals);
       onClose();
     } finally {
       setSaving(false);
@@ -285,260 +234,89 @@ export function GoalsActivityModal({ visible, onClose }: GoalsActivityModalProps
     <AppModal
       visible={visible}
       onClose={onClose}
-      sheetHeight={0.82}
+      title="Goals & activity"
+      sheetHeight="auto"
       dismissGestureArea="sheet"
     >
       <ScrollView
+        style={s.scrollView}
         contentContainerStyle={s.scroll}
         showsVerticalScrollIndicator={false}
       >
-        <View style={s.modalHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.eyebrow}>PREFERENCES</Text>
-            <Text style={[s.modalTitle, { color: P.hi }]}>Goals & activity</Text>
-          </View>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={10}
-            style={[s.closeBtn, { backgroundColor: P.isDark ? '#252530' : '#ECEAE6' }]}
-          >
-            <Text style={[s.closeBtnText, { color: P.mid }]}>✕</Text>
-          </Pressable>
-        </View>
-
-        <SectionEyebrow label="Your goal" color={P.mid} />
+        <SheetLabel>Your goals</SheetLabel>
+        <Text style={[s.goalHint, { color: C.secondary }]}>
+          Pick as many as fit. Your first pick sets your calorie target.
+        </Text>
         <View style={s.goalGrid}>
           {GOAL_OPTIONS.map((opt) => (
             <View key={opt.value} style={s.goalCell}>
               <GoalTile
                 option={opt}
-                active={goal === opt.value}
-                onPress={() => setGoal(opt.value)}
-                P={P}
+                active={goals.includes(opt.value)}
+                primary={goals.length > 1 && goal === opt.value}
+                onPress={() => toggleGoal(opt.value)}
+                C={C}
               />
             </View>
           ))}
         </View>
 
-        <SectionEyebrow label="Activity level" color={P.mid} style={s.activitySection} />
-        <View style={s.activityList}>
-          {ACTIVITY_OPTIONS.map((opt) => (
-            <ActivityCard
-              key={opt.value}
-              option={opt}
-              active={activityLevel === opt.value}
-              onPress={() => setActivityLevel(opt.value)}
-              P={P}
-            />
+        <SheetLabel style={s.activitySection}>Activity level</SheetLabel>
+        <SheetGroup>
+          {ACTIVITY_OPTIONS.map((opt, i) => (
+            <View key={opt.value}>
+              {i > 0 && <SheetDivider inset={60} />}
+              <ActivityRow
+                option={opt}
+                active={activityLevel === opt.value}
+                onPress={() => setActivityLevel(opt.value)}
+                C={C}
+              />
+            </View>
           ))}
-        </View>
+        </SheetGroup>
       </ScrollView>
 
-      <View style={[s.footer, { borderTopColor: P.lo }]}>
-        <TouchableOpacity
-          style={[s.cancelBtn, { borderColor: P.lo }]}
-          onPress={onClose}
-          activeOpacity={0.8}
-        >
-          <Text style={[s.cancelText, { color: P.hi }]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[s.submitBtn, !canSave && s.submitBtnDisabled]}
-          onPress={handleSave}
-          disabled={!canSave}
-          activeOpacity={0.85}
-        >
-          {saving
-            ? <ActivityIndicator size="small" color="#FFF" />
-            : <Text style={s.submitText}>Save changes</Text>
-          }
-        </TouchableOpacity>
+      <View style={s.footer}>
+        <SheetButton label="Save changes" onPress={handleSave} disabled={!canSave} loading={saving} />
       </View>
     </AppModal>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: {
-    paddingHorizontal: 20,
-    paddingTop: 4,
-    paddingBottom: 24,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-    color: O,
-    marginBottom: 4,
-  },
-  modalTitle: {
-    fontFamily: 'Syne_700Bold',
-    fontSize: 26,
-    letterSpacing: -0.6,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  sectionEyebrow: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.9,
-    marginBottom: 10,
-    paddingHorizontal: 2,
-  },
-  activitySection: {
-    marginTop: 22,
-  },
-  goalGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 8,
-  },
-  goalCell: {
-    width: '47.5%',
-    flexGrow: 1,
-  },
+  scrollView: { flexGrow: 0, flexShrink: 1 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 8 },
+  activitySection: { marginTop: 20 },
+  goalGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  goalCell: { width: '48.5%', flexGrow: 1 },
   goalTile: {
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 16,
-    minHeight: 108,
-    justifyContent: 'space-between',
-    gap: 12,
-    overflow: 'visible',
-  },
-  goalIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goalLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    lineHeight: 21,
-  },
-  goalLabelActive: {
-    fontWeight: '700',
-  },
-  activityList: {
     gap: 10,
-  },
-  activityCard: {
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 4,
-    overflow: 'visible',
-  },
-  activityTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-    gap: 12,
-  },
-  activityIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activityLabel: {
-    fontSize: 17,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-  },
-  activityLabelActive: {
-    fontWeight: '700',
-  },
-  activitySub: {
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  barsRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 4,
-    height: 20,
-    justifyContent: 'flex-end',
-    paddingRight: 4,
-  },
-  bar: {
-    width: 6,
-    borderRadius: 3,
-  },
-  checkBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: O,
+    height: 56,
+    paddingHorizontal: 12,
+    borderRadius: 18,
     borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    zIndex: 1,
   },
-  pressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.985 }],
-  },
-  footer: {
+  goalIconWrap: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  goalHint: { fontSize: 13, lineHeight: 18, marginTop: -4, marginBottom: 10, paddingHorizontal: 4 },
+  goalCopy: { flex: 1 },
+  goalLabel: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2 },
+  goalPrimary: { fontSize: 12, fontWeight: '600', marginTop: 1 },
+  activityRow: {
     flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  cancelBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 14,
+    minHeight: 60,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  submitBtn: {
-    flex: 1.4,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: O,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submitBtnDisabled: {
-    opacity: 0.45,
-  },
-  submitText: {
-    color: '#FFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
+  activityCopy: { flex: 1, gap: 1 },
+  activityLabel: { fontSize: 17, letterSpacing: -0.4 },
+  activitySub: { fontSize: 13 },
+  barsRow: { width: 30, height: 18, flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
+  bar: { width: 4.5, borderRadius: 2 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  footer: { paddingHorizontal: 20, paddingTop: 8 },
 });

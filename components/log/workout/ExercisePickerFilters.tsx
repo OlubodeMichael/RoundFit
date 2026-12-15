@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { useSheetColors } from '@/components/ui/sheet-kit';
+
 import { ExerciseCategoryRail } from './ExerciseCategoryRail';
 
 interface ExercisePickerFiltersProps {
@@ -30,23 +32,24 @@ export function ExercisePickerFilters({
   textColor,
   textFaintColor,
 }: ExercisePickerFiltersProps) {
+  const C = useSheetColors();
   return (
     <View style={s.wrap}>
-      <View style={[s.searchBar, { backgroundColor: sunkenColor, borderColor }]}>
-        <Ionicons name="search-outline" size={16} color={textFaintColor} />
+      <View style={[s.searchBar, { backgroundColor: C.track }]}>
+        <Ionicons name="search" size={17} color={C.secondary} />
         <TextInput
           value={search}
           onChangeText={onSearchChange}
           placeholder="Search exercises"
-          placeholderTextColor={textFaintColor}
-          style={[s.searchInput, { color: textColor }]}
+          placeholderTextColor={C.secondary}
+          style={[s.searchInput, { color: C.label }]}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="search"
         />
         {search.length > 0 && (
           <Pressable onPress={() => onSearchChange('')} hitSlop={10} accessibilityLabel="Clear search">
-            <Ionicons name="close-circle" size={16} color={textFaintColor} />
+            <Ionicons name="close-circle" size={17} color={C.tertiary} />
           </Pressable>
         )}
       </View>
@@ -73,9 +76,8 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
-    height: 46,
+    height: 44,
     borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
   },
-  searchInput: { flex: 1, fontSize: 16, fontWeight: '500' },
+  searchInput: { flex: 1, fontSize: 17, height: 44, paddingVertical: 0 },
 });

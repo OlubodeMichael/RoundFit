@@ -1,9 +1,11 @@
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
-  ScrollView, ActivityIndicator, Pressable,
+  ScrollView,
 } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
 import { AppModal } from '@/components/ui/AppModal';
+import { SheetButton, sheetColors, useSheetColors } from '@/components/ui/sheet-kit';
 import { useTheme } from '@/hooks/use-theme';
 import { useProfile } from '@/hooks/use-profile';
 import { type UserProfile } from '@/context/auth-context';
@@ -17,7 +19,6 @@ import {
   parseWeightFieldToKg,
 } from '@/utils/body-units';
 
-const O = '#F97316';
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
@@ -92,27 +93,35 @@ function MeasureCard({
   lo:          string;
   isDark:      boolean;
 }) {
-  const btnBg = isDark ? '#252530' : '#F0EFEc';
+  const C = sheetColors(isDark);
+  const btnBg = C.raised;
   return (
-    <View style={[mc.card, { backgroundColor: surface, borderColor: lo }]}>
-      <Text style={[mc.label, { color: isDark ? '#909096' : '#BBBAB6' }]}>{label}</Text>
+    <View style={[mc.card, { backgroundColor: surface }]}>
+      <Text style={[mc.label, { color: C.secondary }]}>{label}</Text>
       <View style={mc.row}>
         <TouchableOpacity
-          style={[mc.btn, { backgroundColor: btnBg, borderColor: lo }]}
+          style={[mc.btn, { backgroundColor: btnBg }]}
           onPress={onDecrement}
           activeOpacity={0.6}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${label.toLowerCase()}`}
         >
-          <Text style={mc.btnGlyph}>−</Text>
+          <Ionicons name="remove" size={24} color={C.label} />
         </TouchableOpacity>
-        <View style={mc.center}>{children}</View>
+        <View style={mc.center}>
+          {children}
+          <View style={[mc.rule, { backgroundColor: C.accent }]} />
+        </View>
         <TouchableOpacity
-          style={[mc.btn, { backgroundColor: btnBg, borderColor: lo }]}
+          style={[mc.btn, { backgroundColor: btnBg }]}
           onPress={onIncrement}
           activeOpacity={0.6}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${label.toLowerCase()}`}
         >
-          <Text style={mc.btnGlyph}>+</Text>
+          <Ionicons name="add" size={24} color={C.label} />
         </TouchableOpacity>
       </View>
     </View>
@@ -159,10 +168,11 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
     setWeightKg(formatWeightKgField(profile.weightKg, unitVal));
   }, [visible, profile]);
 
-  const surface = isDark ? '#1C1D23' : '#FFFFFF';
-  const hi      = isDark ? '#F4F4F5' : '#111111';
-  const mid     = isDark ? '#909096' : '#999';
-  const lo      = isDark ? '#2A2A32' : '#EBEBEB';
+  const C       = sheetColors(isDark);
+  const surface = C.track;
+  const hi      = C.label;
+  const mid     = C.secondary;
+  const lo      = C.hair;
 
   /**
    * True when at least one visible form value differs from what the server has.
@@ -224,6 +234,7 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
     <AppModal
       visible={visible}
       onClose={onClose}
+      title="Edit profile"
       sheetHeight="full"
       dismissGestureArea="sheet"
     >
@@ -234,30 +245,17 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
-        <View style={s.modalHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.eyebrow}>PROFILE</Text>
-            <Text style={[s.modalTitle, { color: hi }]}>Edit profile</Text>
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={10}
-            style={[s.closeBtn, { backgroundColor: isDark ? '#252530' : '#ECEAE6' }]}
-          >
-            <Text style={[s.closeBtnText, { color: mid }]}>✕</Text>
-          </Pressable>
-        </View>
-
           {/* ── Personal ── */}
           <SectionLabel label="Personal" color={mid} />
-          <View style={[s.group, { backgroundColor: surface, borderColor: lo }]}>
+          <View style={[s.group, { backgroundColor: surface }]}>
             <Row label="Name">
               <TextInput
                 style={[s.input, { color: hi }]}
                 value={name}
                 onChangeText={setName}
                 placeholder="Your name"
-                placeholderTextColor={lo}
+                placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                 autoCapitalize="words"
                 autoCorrect={false}
               />
@@ -269,7 +267,8 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                 value={age}
                 onChangeText={setAge}
                 placeholder="—"
-                placeholderTextColor={lo}
+                placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                 keyboardType="number-pad"
               />
             </Row>
@@ -281,9 +280,9 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                     key={v}
                     onPress={() => setSex(v)}
                     activeOpacity={0.75}
-                    style={[s.seg, sex === v && { backgroundColor: O }]}
+                    style={[s.seg, { backgroundColor: sex === v ? C.accent : C.raised }]}
                   >
-                    <Text style={[s.segText, { color: sex === v ? '#FFF' : mid }]}>
+                    <Text style={[s.segText, { color: sex === v ? '#FFFFFF' : hi }]}>
                       {v.charAt(0).toUpperCase() + v.slice(1)}
                     </Text>
                   </TouchableOpacity>
@@ -296,7 +295,7 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
           <SectionLabel label="Body" color={mid} />
 
           {/* Units segmented control */}
-          <View style={[s.unitsSeg, { backgroundColor: isDark ? '#141519' : '#ECEAE6' }]}>
+          <View style={[s.unitsSeg, { backgroundColor: surface }]}>
             {([
               { label: 'Metric',   sub: 'kg · cm',       value: 'metric'   },
               { label: 'Imperial', sub: 'lbs · ft · in',  value: 'imperial' },
@@ -319,14 +318,14 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                   activeOpacity={0.75}
                   style={[
                     s.unitsPill,
-                    active && { backgroundColor: surface },
+                    active && { backgroundColor: C.raised },
                     active && { shadowColor: '#000', shadowOpacity: isDark ? 0.4 : 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
                   ]}
                 >
-                  <Text style={[s.unitsPillLabel, { color: active ? (isDark ? '#F0F0F0' : '#111') : mid }]}>
+                  <Text style={[s.unitsPillLabel, { color: active ? C.accent : mid }]}>
                     {opt.label}
                   </Text>
-                  <Text style={[s.unitsPillSub, { color: active ? O : mid }]}>
+                  <Text style={[s.unitsPillSub, { color: mid }]}>
                     {opt.sub}
                   </Text>
                 </TouchableOpacity>
@@ -336,7 +335,7 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
 
           {/* Height card */}
           <MeasureCard
-            label="HEIGHT"
+            label="Height"
             surface={surface}
             lo={lo}
             isDark={isDark}
@@ -365,7 +364,8 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                     value={heightFeet}
                     onChangeText={setHeightFeet}
                     placeholder="—"
-                    placeholderTextColor={lo}
+                    placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                     keyboardType="number-pad"
                   />
                   <Text style={[mc.unit, { color: mid }]}>ft</Text>
@@ -377,7 +377,8 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                     value={heightInches}
                     onChangeText={setHeightInches}
                     placeholder="—"
-                    placeholderTextColor={lo}
+                    placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                     keyboardType="number-pad"
                   />
                   <Text style={[mc.unit, { color: mid }]}>in</Text>
@@ -390,7 +391,8 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                   value={heightCm}
                   onChangeText={setHeightCm}
                   placeholder="—"
-                  placeholderTextColor={lo}
+                  placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                   keyboardType="decimal-pad"
                 />
                 <Text style={[mc.unit, { color: mid }]}>cm</Text>
@@ -400,7 +402,7 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
 
           {/* Weight card */}
           <MeasureCard
-            label="WEIGHT"
+            label="Weight"
             surface={surface}
             lo={lo}
             isDark={isDark}
@@ -413,7 +415,8 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
                 value={weightKg}
                 onChangeText={setWeightKg}
                 placeholder="—"
-                placeholderTextColor={lo}
+                placeholderTextColor={C.tertiary}
+                selectionColor={C.accent}
                 keyboardType={unit === 'imperial' ? 'number-pad' : 'decimal-pad'}
               />
               <Text style={[mc.unit, { color: mid }]}>{unit === 'imperial' ? 'lbs' : 'kg'}</Text>
@@ -422,25 +425,13 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
 
         </ScrollView>
 
-      <View style={[s.footer, { borderTopColor: lo }]}>
-        <TouchableOpacity
-          style={[s.cancelBtn, { borderColor: lo }]}
-          onPress={onClose}
-          activeOpacity={0.8}
-        >
-          <Text style={[s.cancelText, { color: hi }]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[s.submitBtn, !canSave && s.submitBtnDisabled]}
+      <View style={s.footer}>
+        <SheetButton
+          label="Save changes"
           onPress={handleSave}
           disabled={!canSave}
-          activeOpacity={0.85}
-        >
-          {saving
-            ? <ActivityIndicator size="small" color="#FFF" />
-            : <Text style={s.submitText}>Save changes</Text>
-          }
-        </TouchableOpacity>
+          loading={saving}
+        />
       </View>
     </AppModal>
   );
@@ -457,9 +448,10 @@ function Sep({ color }: { color: string }) {
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  const C = useSheetColors();
   return (
     <View style={s.row}>
-      <Text style={s.rowLabel}>{label}</Text>
+      <Text style={[s.rowLabel, { color: C.label }]}>{label}</Text>
       {children}
     </View>
   );
@@ -468,18 +460,17 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 // ── MeasureCard styles ──────────────────────────────────────────────────────
 
 const mc = StyleSheet.create({
+  rule: { height: 3, width: 72, borderRadius: 1.5, marginTop: 6, alignSelf: 'center' },
   card: {
-    borderRadius:      16,
-    borderWidth:       1,
+    borderRadius:      20,
     paddingHorizontal: 20,
     paddingTop:        18,
     paddingBottom:     22,
   },
   label: {
-    fontSize:      10,
-    fontWeight:    '700',
-    letterSpacing: 1.4,
-    marginBottom:  14,
+    fontSize:      15,
+    fontWeight:    '500',
+    marginBottom:  12,
   },
   row: {
     flexDirection: 'row',
@@ -490,16 +481,8 @@ const mc = StyleSheet.create({
     width:          56,
     height:         56,
     borderRadius:   28,
-    borderWidth:    1,
     justifyContent: 'center',
     alignItems:     'center',
-  },
-  btnGlyph: {
-    fontSize:   26,
-    fontWeight: '300',
-    color:      '#F97316',
-    lineHeight: 30,
-    includeFontPadding: false,
   },
   center: {
     flex:           1,
@@ -511,17 +494,17 @@ const mc = StyleSheet.create({
     gap:         2,
   },
   value: {
-    fontFamily: 'Syne_700Bold',
     fontSize:   44,
-    lineHeight: 50,
+    fontWeight: '700',
+    height:     56,
+    paddingVertical: 0,
     textAlign:  'center',
     minWidth:   90,
     includeFontPadding: false,
   },
   unit: {
-    fontSize:   13,
+    fontSize:   15,
     fontWeight: '500',
-    letterSpacing: 0.4,
   },
   dualField: {
     flexDirection: 'row',
@@ -544,130 +527,66 @@ const s = StyleSheet.create({
     paddingBottom: 20,
     gap: 6,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-    color: O,
-    marginBottom: 4,
-  },
-  modalTitle: {
-    fontFamily: 'Syne_700Bold',
-    fontSize: 26,
-    letterSpacing: -0.6,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
   footer: {
-    flexDirection: 'row',
-    gap: 10,
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  cancelBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  submitBtn: {
-    flex: 1.4,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: O,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submitBtnDisabled: {
-    opacity: 0.45,
-  },
-  submitText: {
-    color: '#FFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
   },
 
   sectionLabel: {
-    fontSize:      12,
-    fontWeight:    '600',
-    letterSpacing: 0.3,
+    fontSize:      15,
+    fontWeight:    '500',
     marginTop:     20,
     marginBottom:  6,
     paddingHorizontal: 4,
   },
 
   group: {
-    borderRadius: 14,
-    borderWidth:  1,
+    borderRadius: 20,
     overflow:     'hidden',
   },
 
-  sep: { height: 1, marginHorizontal: 16 },
+  sep: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
 
   row: {
     flexDirection:  'row',
     alignItems:     'center',
     paddingHorizontal: 16,
-    paddingVertical:   14,
+    minHeight:         52,
     gap: 12,
   },
   rowLabel: {
     flex:       1,
-    fontSize:   15,
-    fontWeight: '500',
-    color:      '#888',
+    fontSize:   17,
+    letterSpacing: -0.4,
   },
   input: {
-    fontSize:   15,
-    fontWeight: '500',
+    fontSize:   17,
+    height:     44,
+    paddingVertical: 0,
     textAlign:  'right',
     minWidth:   80,
   },
 
   unitsSeg: {
     flexDirection:  'row',
-    borderRadius:   14,
+    borderRadius:   20,
     padding:         4,
     gap:             4,
   },
   unitsPill: {
     flex:            1,
     paddingVertical: 11,
-    borderRadius:    10,
+    borderRadius:    16,
     alignItems:      'center',
     gap:              2,
   },
   unitsPillLabel: {
-    fontSize:   14,
+    fontSize:   15,
     fontWeight: '600',
   },
   unitsPillSub: {
-    fontSize:   11,
-    fontWeight: '500',
-    letterSpacing: 0.2,
+    fontSize:   13,
   },
 
   segWrap: {
@@ -675,12 +594,13 @@ const s = StyleSheet.create({
     gap:           4,
   },
   seg: {
-    paddingHorizontal: 14,
-    paddingVertical:   6,
-    borderRadius:      20,
+    paddingHorizontal: 16,
+    height:            34,
+    justifyContent:    'center',
+    borderRadius:      17,
   },
   segText: {
-    fontSize:   13,
+    fontSize:   15,
     fontWeight: '600',
   },
 

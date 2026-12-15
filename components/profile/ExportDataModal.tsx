@@ -1,16 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect } from 'react';
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { AppModal } from '@/components/ui/AppModal';
+import { SheetButton, SheetGroup, useSheetColors } from '@/components/ui/sheet-kit';
 import { useDataExport } from '@/hooks/use-data-export';
-import { useTheme } from '@/hooks/use-theme';
 
 export interface ExportDataModalProps {
   visible: boolean;
@@ -20,29 +14,6 @@ export interface ExportDataModalProps {
   onExportFailed?: (message: string) => void;
 }
 
-function usePalette() {
-  const { isDark } = useTheme();
-  return isDark
-    ? {
-        sunken: '#0E0F13',
-        edge: 'rgba(255,255,255,0.08)',
-        hair: 'rgba(255,255,255,0.06)',
-        text: '#F4F4F5',
-        dim: '#909096',
-        faint: '#505058',
-        accent: '#38BDF8',
-      }
-    : {
-        sunken: '#F7F7F9',
-        edge: 'rgba(0,0,0,0.06)',
-        hair: 'rgba(0,0,0,0.05)',
-        text: '#09090B',
-        dim: '#6B7280',
-        faint: '#C0C0C8',
-        accent: '#0EA5E9',
-      };
-}
-
 export function ExportDataModal({
   visible,
   onClose,
@@ -50,7 +21,7 @@ export function ExportDataModal({
   onExportCompleted,
   onExportFailed,
 }: ExportDataModalProps) {
-  const P = usePalette();
+  const C = useSheetColors();
   const { phase, errorMessage, startExport, shareExport, reset } = useDataExport();
 
   useEffect(() => {
@@ -77,66 +48,59 @@ export function ExportDataModal({
     <AppModal
       visible={visible}
       onClose={handleClose}
-      title="Export Data"
-      sheetHeight={0.62}
+      title="Export data"
+      sheetHeight="auto"
     >
-      <Text style={[styles.subtitle, { color: P.dim }]}>
-        Download a copy of your RoundFit data
-      </Text>
-
       <View style={styles.body}>
-        {phase === 'ready' ? (
-          <View style={[styles.infoBox, { backgroundColor: 'rgba(56,189,248,0.1)', borderColor: 'rgba(56,189,248,0.25)' }]}>
-            <Ionicons name="checkmark-circle" size={20} color={P.accent} />
-            <Text style={[styles.infoText, { color: P.text }]}>
-              Your export is ready. Share or save the JSON file to Files, email, or cloud storage.
-            </Text>
-          </View>
-        ) : phase === 'error' ? (
-          <View style={[styles.infoBox, { backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'rgba(239,68,68,0.2)' }]}>
-            <Ionicons name="alert-circle" size={20} color="#EF4444" />
-            <Text style={[styles.infoText, { color: P.text }]}>{errorMessage}</Text>
-          </View>
-        ) : (
-          <Text style={[styles.copy, { color: P.dim }]}>
-            Includes your profile, food logs, workouts, health and sleep data, weight, check-ins,
-            insights, and cycle history. Export is limited to once per day.
-          </Text>
-        )}
+        <Text style={[styles.subtitle, { color: C.secondary }]}>
+          Download a copy of your RoundFit data.
+        </Text>
 
-        {busy && (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color={P.accent} />
-            <Text style={[styles.loadingText, { color: P.dim }]}>Preparing your export…</Text>
+        <SheetGroup style={styles.panel}>
+          <View
+            style={[
+              styles.iconCircle,
+              {
+                backgroundColor: phase === 'ready' ? '#34C759' : phase === 'error' ? C.danger : '#0A84FF',
+              },
+            ]}
+          >
+            {busy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Ionicons
+                name={phase === 'ready' ? 'checkmark' : phase === 'error' ? 'alert' : 'cloud-download'}
+                size={22}
+                color="#FFFFFF"
+              />
+            )}
           </View>
-        )}
+          <Text style={[styles.copy, { color: C.label }]}>
+            {busy
+              ? 'Preparing your export…'
+              : phase === 'ready'
+                ? 'Your export is ready. Share or save the JSON file to Files, email, or cloud storage.'
+                : phase === 'error'
+                  ? errorMessage
+                  : 'Includes your profile, food logs, workouts, health and sleep data, weight, check-ins, insights, and cycle history. You can export once per day.'}
+          </Text>
+        </SheetGroup>
       </View>
 
-      <View style={[styles.footer, { borderTopColor: P.hair }]}>
+      <View style={styles.footer}>
         {phase === 'ready' ? (
           <>
-            <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: P.accent }]} onPress={() => void shareExport()} activeOpacity={0.8}>
-              <Text style={styles.primaryBtnText}>Share export</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.secondaryBtn, { borderColor: P.edge }]} onPress={handleClose} activeOpacity={0.7}>
-              <Text style={[styles.secondaryBtnText, { color: P.dim }]}>Done</Text>
-            </TouchableOpacity>
+            <SheetButton label="Share export" onPress={() => void shareExport()} />
+            <SheetButton label="Done" variant="secondary" onPress={handleClose} />
           </>
         ) : (
           <>
-            <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: busy ? P.sunken : P.accent, opacity: busy ? 0.7 : 1 }]}
+            <SheetButton
+              label={phase === 'error' ? 'Try again' : 'Export my data'}
+              loading={busy}
               onPress={() => void handleExport()}
-              disabled={busy}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.primaryBtnText, { color: busy ? P.faint : '#FFF' }]}>
-                {busy ? 'Exporting…' : phase === 'error' ? 'Try again' : 'Export my data'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.secondaryBtn, { borderColor: P.edge }]} onPress={handleClose} disabled={busy} activeOpacity={0.7}>
-              <Text style={[styles.secondaryBtnText, { color: P.dim }]}>Cancel</Text>
-            </TouchableOpacity>
+            />
+            <SheetButton label="Cancel" variant="secondary" onPress={handleClose} disabled={busy} />
           </>
         )}
       </View>
@@ -145,21 +109,10 @@ export function ExportDataModal({
 }
 
 const styles = StyleSheet.create({
-  subtitle: {
-    fontSize: 13,
-    paddingHorizontal: 20,
-    marginTop: -4,
-    marginBottom: 4,
-  },
-  body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, gap: 14 },
-  copy: { fontSize: 14, lineHeight: 21 },
-  infoBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 12, borderWidth: 1 },
-  infoText: { flex: 1, fontSize: 14, lineHeight: 20 },
-  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, justifyContent: 'center', paddingVertical: 8 },
-  loadingText: { fontSize: 14, fontWeight: '500' },
-  footer: { gap: 10, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  primaryBtn: { borderRadius: 12, paddingVertical: 15, alignItems: 'center' },
-  primaryBtnText: { fontSize: 15, fontWeight: '700', color: '#FFF' },
-  secondaryBtn: { borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 1 },
-  secondaryBtnText: { fontSize: 15, fontWeight: '500' },
+  body: { paddingHorizontal: 20, gap: 16, paddingBottom: 16 },
+  subtitle: { fontSize: 17, letterSpacing: -0.4, marginTop: -6 },
+  panel: { padding: 16, gap: 14, flexDirection: 'row', alignItems: 'center' },
+  iconCircle: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  copy: { flex: 1, fontSize: 15, lineHeight: 21, letterSpacing: -0.2 },
+  footer: { gap: 2, paddingHorizontal: 20 },
 });

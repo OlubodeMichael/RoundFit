@@ -1,196 +1,58 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Haptics from 'expo-haptics';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
-import {
-  GradientCard,
-  getCardAccent,
-  type CardAccent,
-  type CardAccentVariant,
-  type GradientCardCorner,
-} from '@/components/ui/GradientCard';
+import { getCardAccent } from '@/components/ui/gradient-card-theme';
 import { usePalette } from '@/lib/log-theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
-const ACTION_GAP = 10;
-const PRIMARY_ICON_SIZE = 32;
-const SECONDARY_ICON_SIZE = 28;
-const STAGGER_MS = 55;
-
-interface FoodLogActionTileProps {
-  title: string;
-  subtitle: string;
-  icon: IoniconName;
-  variant: CardAccentVariant;
-  corner: GradientCardCorner;
-  delay: number;
-  layout: 'primary' | 'secondary';
-  /** Shows the Pro marker. The tile still responds — it routes to the paywall. */
-  locked?: boolean;
-  onPress: () => void;
-}
-
-function FoodLogActionTile({
-  title,
-  subtitle,
-  icon,
-  variant,
-  corner,
-  delay,
-  layout,
-  locked = false,
-  onPress,
-}: FoodLogActionTileProps) {
-  const P = usePalette();
-  const accent = getCardAccent(variant, P.isDark);
-  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
-  const isPrimary = layout === 'primary';
-  const iconSize = isPrimary ? PRIMARY_ICON_SIZE : SECONDARY_ICON_SIZE;
-
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={locked ? `${title}, ${subtitle}, requires RoundFit Pro` : `${title}, ${subtitle}`}
-      style={({ pressed }) => [
-        isPrimary ? styles.primaryPressable : styles.secondaryPressable,
-        pressed && styles.pressed,
-      ]}
-    >
-      <GradientCard
-        variant={variant}
-        palette={palette}
-        layout="full"
-        corner={corner}
-        delay={delay}
-        animated
-        style={isPrimary ? styles.primaryCard : styles.secondaryCard}
-        contentStyle={[
-          isPrimary ? styles.primaryInner : styles.secondaryInner,
-          { borderColor: accent.iconSoft },
-        ]}
-      >
-        <ActionTileBody
-          title={title}
-          subtitle={subtitle}
-          icon={icon}
-          iconSize={iconSize}
-          accent={accent}
-          isPrimary={isPrimary}
-          locked={locked}
-        />
-      </GradientCard>
-    </Pressable>
-  );
-}
-
-function ActionTileBody({
-  title,
-  subtitle,
-  icon,
-  iconSize,
-  accent,
-  isPrimary,
-  locked,
-}: {
-  title: string;
-  subtitle: string;
-  icon: IoniconName;
-  iconSize: number;
-  accent: CardAccent;
-  isPrimary: boolean;
-  locked: boolean;
-}) {
-  const P = usePalette();
-
-  return (
-    <View style={isPrimary ? styles.primaryBody : styles.secondaryBody}>
-      <Ionicons name={icon} size={iconSize} color={accent.iconBg} />
-      {locked ? (
-        <View style={[styles.proPill, { backgroundColor: accent.iconSoft }]}>
-          <Ionicons name="lock-closed" size={9} color={accent.iconBg} />
-          <Text style={[styles.proPillText, { color: accent.iconBg }]}>PRO</Text>
-        </View>
-      ) : null}
-      <View style={styles.copy}>
-        <Text
-          style={[
-            isPrimary ? styles.primaryTitle : styles.secondaryTitle,
-            { color: P.text },
-          ]}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        <Text
-          style={[styles.subtitle, { color: accent.iconBg }]}
-          numberOfLines={isPrimary ? 2 : 1}
-        >
-          {subtitle}
-        </Text>
-      </View>
-    </View>
-  );
-}
+const ORANGE = '#F97316';
 
 export interface FoodLogActionsRowProps {
   onPhoto: () => void;
   onManual: () => void;
   onSearch: () => void;
   /**
-   * Marks the Pro tiles. Manual entry is never marked — it is the free path
-   * that keeps food logging usable without a subscription, and the whole point
-   * of showing the marker here is that nobody taps into a lock by surprise.
+   * Marks the Pro tiles. Manual entry is never marked: it is the free path that
+   * keeps food logging usable without a subscription.
    */
   proLocked?: boolean;
-  baseDelay?: number;
 }
 
-export function FoodLogActionsRow({
-  onPhoto,
-  onManual,
-  onSearch,
-  proLocked = false,
-  baseDelay = 160,
-}: FoodLogActionsRowProps) {
+/** Quick add: AI Photo as the wide lead action, Manual and Search beneath it. */
+export function FoodLogActionsRow({ onPhoto, onManual, onSearch, proLocked = false }: FoodLogActionsRowProps) {
   const P = usePalette();
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
 
   return (
-    <View style={styles.wrap}>
-      <Text style={[styles.sectionTitle, { color: P.textFaint }]}>Quick add</Text>
+    <View style={s.wrap}>
+      <Text style={[s.sectionTitle, { color: secondary }]}>Quick add</Text>
 
-      <FoodLogActionTile
+      <Tile
+        wide
         title="AI Photo"
-        subtitle="Snap a meal — estimates calories"
+        subtitle="Snap a meal, get the calories"
         icon="camera"
-        variant="calories"
-        corner="top-right"
-        delay={baseDelay}
-        layout="primary"
+        color={ORANGE}
         locked={proLocked}
         onPress={onPhoto}
       />
 
-      <View style={styles.secondaryRow}>
-        <FoodLogActionTile
+      <View style={s.row}>
+        <Tile
           title="Manual"
           subtitle="Type it in"
           icon="create"
-          variant="protein"
-          corner="top-left"
-          delay={baseDelay + STAGGER_MS}
-          layout="secondary"
+          color={getCardAccent('protein', P.isDark).iconBg}
           onPress={onManual}
         />
-        <FoodLogActionTile
+        <Tile
           title="Search"
           subtitle="Food database"
           icon="search"
-          variant="fat"
-          corner="bottom-right"
-          delay={baseDelay + STAGGER_MS * 2}
-          layout="secondary"
+          color={getCardAccent('fat', P.isDark).iconBg}
           locked={proLocked}
           onPress={onSearch}
         />
@@ -199,97 +61,101 @@ export function FoodLogActionsRow({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    gap: ACTION_GAP,
+function Tile({
+  title,
+  subtitle,
+  icon,
+  color,
+  wide = false,
+  locked = false,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  icon: IoniconName;
+  color: string;
+  wide?: boolean;
+  locked?: boolean;
+  onPress: () => void;
+}) {
+  const P = usePalette();
+  const label = P.isDark ? '#FFFFFF' : '#000000';
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
+  const track = P.isDark ? '#2C2C2E' : '#F2F2F7';
+
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${subtitle}${locked ? ', requires RoundFit Pro' : ''}`}
+      style={({ pressed }) => [
+        s.tile,
+        wide ? s.wide : s.half,
+        {
+          backgroundColor: P.card,
+          borderColor: P.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+          shadowOpacity: P.isDark ? 0 : 0.06,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        },
+      ]}
+    >
+      <View style={[wide ? s.iconLg : s.icon, { backgroundColor: `${color}1F` }]}>
+        <Ionicons name={icon} size={wide ? 24 : 20} color={color} />
+      </View>
+
+      <View style={s.copy}>
+        <Text style={[wide ? s.titleLg : s.title, { color: label }]} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={[s.subtitle, { color: secondary }]} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+
+      {locked ? (
+        <View style={[s.pro, { backgroundColor: track }, !wide && s.proCorner]}>
+          <Ionicons name="lock-closed" size={10} color={secondary} />
+          <Text style={[s.proText, { color: secondary }]}>Pro</Text>
+        </View>
+      ) : wide ? (
+        <Ionicons name="chevron-forward" size={18} color={secondary} />
+      ) : null}
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: { gap: 10 },
+  sectionTitle: { fontSize: 15, fontWeight: '500', marginLeft: 4, marginTop: 8 },
+  row: { flexDirection: 'row', gap: 10 },
+  tile: {
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-    marginBottom: 2,
-  },
-  primaryPressable: {
-    width: '100%',
-  },
-  secondaryPressable: {
-    flex: 1,
-    minWidth: 0,
-  },
-  proPill: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
+  wide: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 14 },
+  half: { flex: 1, minWidth: 0, gap: 12 },
+  iconLg: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  copy: { flex: 1, gap: 2, minWidth: 0 },
+  titleLg: { fontSize: 17, fontWeight: '600' },
+  title: { fontSize: 16, fontWeight: '600' },
+  subtitle: { fontSize: 14, fontWeight: '500' },
+  pro: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 999,
   },
-  proPillText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  pressed: {
-    opacity: 0.92,
-    transform: [{ scale: 0.99 }],
-  },
-  primaryCard: {
-    width: '100%',
-  },
-  secondaryCard: {
-    flex: 1,
-    width: '100%',
-  },
-  primaryInner: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  secondaryInner: {
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 88,
-    justifyContent: 'center',
-  },
-  primaryBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  secondaryBody: {
-    flex: 1,
-    gap: 8,
-    justifyContent: 'flex-start',
-  },
-  copy: {
-    flex: 1,
-    gap: 3,
-    minWidth: 0,
-  },
-  primaryTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.35,
-  },
-  secondaryTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.25,
-  },
-  subtitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.1,
-  },
-  secondaryRow: {
-    flexDirection: 'row',
-    gap: ACTION_GAP,
-  },
+  proCorner: { position: 'absolute', top: 14, right: 14 },
+  proText: { fontSize: 12, fontWeight: '600' },
 });

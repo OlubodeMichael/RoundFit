@@ -12,7 +12,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentProps } from 'react';
 
-import { ModalGlassSurface } from '@/components/ui/ModalGlassSurface';
+import { SheetButton, sheetColors } from '@/components/ui/sheet-kit';
 import { MODAL_GLASS, modalGlassColors } from '@/components/ui/modal-glass-theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -45,6 +45,7 @@ export function AnnouncementModal({
 }: AnnouncementModalProps) {
   const { isDark } = useTheme();
   const colors = modalGlassColors(isDark);
+  const C = sheetColors(isDark);
 
   const backdropOp = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.88)).current;
@@ -144,38 +145,29 @@ export function AnnouncementModal({
             },
           ]}
         >
-          <ModalGlassSurface isDark={isDark} style={s.glass}>
+          <View style={[s.glass, { backgroundColor: C.bg }]}>
             <View style={s.cardBody}>
               <View style={[s.iconWrap, { backgroundColor: iconBg }]}>
                 <Ionicons name={icon} size={32} color={iconColor} />
               </View>
 
-              <Text style={[s.title, { color: colors.hi }]}>{title}</Text>
-              <Text style={[s.description, { color: colors.mid }]}>{description}</Text>
+              <Text style={[s.title, { color: C.label }]}>{title}</Text>
+              <Text style={[s.description, { color: C.secondary }]}>{description}</Text>
 
-              <Pressable
-                onPress={handlePrimary}
-                style={({ pressed }) => [
-                  s.primaryBtn,
-                  { backgroundColor: iconColor, opacity: pressed ? 0.85 : 1 },
-                ]}
-              >
-                <Text style={s.primaryLabel}>{primaryLabel}</Text>
-              </Pressable>
-
-              <Pressable onPress={onClose} hitSlop={10} style={s.dismissBtn}>
-                <Text style={[s.dismissLabel, { color: colors.mid }]}>{dismissLabel}</Text>
-              </Pressable>
+              <SheetButton label={primaryLabel} onPress={handlePrimary} style={s.primaryBtn} />
+              <SheetButton label={dismissLabel} variant="secondary" onPress={onClose} />
 
               <Pressable
                 onPress={onClose}
                 hitSlop={12}
-                style={[s.closeBtn, { backgroundColor: colors.lo }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={[s.closeBtn, { backgroundColor: C.track }]}
               >
-                <Ionicons name="close" size={16} color={colors.mid} />
+                <Ionicons name="close" size={18} color={C.label} />
               </Pressable>
             </View>
-          </ModalGlassSurface>
+          </View>
         </Animated.View>
       </View>
     </Modal>
@@ -196,7 +188,7 @@ const s = StyleSheet.create({
 
   cardOuter: {
     width: '100%',
-    borderRadius: MODAL_GLASS.SHEET_RADIUS,
+    borderRadius: 32,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
@@ -224,42 +216,25 @@ const s = StyleSheet.create({
   },
 
   title: {
-    fontFamily: 'Syne_800ExtraBold',
-    fontSize: 22,
-    letterSpacing: -0.5,
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.6,
     textAlign: 'center',
     marginBottom: 10,
   },
 
   description: {
-    fontSize: 14,
-    fontWeight: '500',
-    lineHeight: 21,
+    fontSize: 17,
+    lineHeight: 23,
+    letterSpacing: -0.4,
     textAlign: 'center',
     marginBottom: 28,
     paddingHorizontal: 4,
   },
 
   primaryBtn: {
-    width: '100%',
-    paddingVertical: 15,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  primaryLabel: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#fff',
-    letterSpacing: -0.2,
-  },
-
-  dismissBtn: {
-    paddingVertical: 6,
-  },
-  dismissLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+    alignSelf: 'stretch',
+    marginBottom: 4,
   },
 
   closeBtn: {

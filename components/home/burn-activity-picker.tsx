@@ -1,25 +1,24 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import * as Haptics from 'expo-haptics';
 import {
+  Animated,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps } from 'react';
 
+import { useSheetColors } from '@/components/ui/sheet-kit';
+import { useUnits } from '@/hooks/use-units';
 import { AppModal } from '@/components/ui/AppModal';
 import { getBurnCatalogEntries } from '@/config/workout-catalog';
-import { usePalette } from '@/lib/log-theme';
 import {
   catalogEntryToBurnActivity,
   computeDurationMinutes,
   formatDurationLabel,
   type BurnActivityShape,
 } from '@/utils/burn-prescription';
-
-type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 /** @deprecated Use `WorkoutCatalogEntry` from `@/config/workout-catalog` instead. */
 export type BurnActivity = BurnActivityShape;
@@ -49,7 +48,18 @@ export type BurnActivityPickerProps = {
   onSelect:       (activity: BurnActivity, durationMinutes: number) => void;
 };
 
-const O = '#F97316';
+// Curved list geometry: rows bend away toward the top and bottom edges.
+const ROW_H = 64;
+const ROW_GAP = 8;
+const STEP = ROW_H + ROW_GAP;
+const LIST_H = STEP * 5;
+const EDGE_PAD = Math.round(LIST_H * 0.22 - ROW_H / 2);
+
+function intensity(met: number): { label: string; level: 1 | 2 | 3 } {
+  if (met >= 8) return { label: 'Vigorous', level: 3 };
+  if (met >= 5) return { label: 'Moderate', level: 2 };
+  return { label: 'Light', level: 1 };
+}
 
 export function BurnActivityPicker({
   visible,
@@ -60,104 +70,125 @@ export function BurnActivityPicker({
   activities = BURN_ACTIVITIES,
   onSelect,
 }: BurnActivityPickerProps) {
-  const P = usePalette();
+  const C = useSheetColors();
+  const units = useUnits();
+  const scrollY = useRef(new Animated.Value(0)).current;
 
+  // Fastest first: the quickest way to burn it off is the most useful answer.
   const rows = useMemo(
-    () => activities.map(a => ({
-      ...a,
-      minutes: computeDurationMinutes(a.met, weightKg, caloriesToBurn),
-    })),
+    () => activities
+      .map(a => ({ ...a, minutes: computeDurationMinutes(a.met, weightKg, caloriesToBurn) }))
+      .sort((a, b) => (a.minutes || Infinity) - (b.minutes || Infinity)),
     [activities, caloriesToBurn, weightKg],
   );
+  const longest = Math.max(1, ...rows.map(r => r.minutes));
 
   const calLabel = Math.round(caloriesToBurn).toLocaleString();
+  const weightLabel = weightKg
+    ? `${Math.round(units.toDisplayWeight(weightKg))} ${units.weightUnit}`
+    : null;
 
   return (
-    <AppModal visible={visible} onClose={onClose} sheetHeight={0.74}>
-
-      {/* ── Dark header card ─────────────────────────────────────────────── */}
+    <AppModal visible={visible} onClose={onClose} title="Burn it off" sheetHeight="auto" openAnimation="spring">
+      {/* ── Summary ─────────────────────────────────────────────────────── */}
       <View style={s.header}>
-        {/* Badge */}
-        <View style={s.headerBadge}>
-          <View style={s.headerBadgeDot} />
-          <Text style={s.headerBadgeText}>REMAINING BURN</Text>
+        <Text style={[s.eyebrow, { color: C.secondary }]}>To burn</Text>
+        <View style={s.valueRow}>
+          <Text style={[s.heroNum, { color: C.label }]}>{calLabel}</Text>
+          <Text style={[s.heroUnit, { color: C.secondary }]}>kcal</Text>
         </View>
-
-        <View style={s.headerRow}>
-          {/* Calorie hero */}
-          <View style={s.heroWrap}>
-            <Text style={s.heroNum}>{calLabel}</Text>
-            <Text style={s.heroUnit}>kcal</Text>
+        {weightLabel && (
+          <View style={[s.pill, { backgroundColor: C.track }]}>
+            <Ionicons name="scale-outline" size={15} color={C.secondary} />
+            <Text style={[s.pillText, { color: C.label }]}>Timed for {weightLabel}</Text>
           </View>
-
-          {/* Weight pill */}
-          <View style={s.weightPill}>
-            <Ionicons name="flame" size={13} color={O} />
-            <Text style={s.weightPillText}>
-              {weightKg ? `${Math.round(weightKg)} kg` : 'No weight'}
-            </Text>
-          </View>
-        </View>
+        )}
       </View>
 
-      {/* ── Activity list ─────────────────────────────────────────────────── */}
-      <ScrollView
-        style={{ flex: 1 }}
+      {/* ── Curved activity list ─────────────────────────────────────────── */}
+      <Animated.ScrollView
+        style={s.list}
         contentContainerStyle={s.listContent}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
         {rows.map((a, i) => {
-          const tint    = P[a.tint] as string;
-          const soft    = P[`${a.tint}Soft` as keyof ReturnType<typeof usePalette>] as string;
-          const active  = a.id === currentId;
+          const active   = a.id === currentId;
           const disabled = a.minutes === 0;
-          const isLast  = i === rows.length - 1;
+          const level    = intensity(a.met);
+
+          // Where this row's centre sits in the viewport for a given scroll.
+          const centre = EDGE_PAD + i * STEP + ROW_H / 2;
+          const input = [centre - LIST_H, centre - LIST_H * 0.78, centre - LIST_H * 0.22, centre];
+          const curve = {
+            opacity: scrollY.interpolate({ inputRange: input, outputRange: [0.35, 1, 1, 0.35], extrapolate: 'clamp' }),
+            transform: [
+              { perspective: 800 },
+              { rotateX: scrollY.interpolate({ inputRange: input, outputRange: ['-32deg', '0deg', '0deg', '32deg'], extrapolate: 'clamp' }) },
+              { scale: scrollY.interpolate({ inputRange: input, outputRange: [0.86, 1, 1, 0.86], extrapolate: 'clamp' }) },
+            ],
+          };
 
           return (
-            <Pressable
-              key={a.id}
-              disabled={disabled}
-              onPress={() => { onSelect(a, a.minutes); onClose(); }}
-              style={({ pressed }) => [
-                s.row,
-                active && [s.rowActive, { backgroundColor: P.isDark ? 'rgba(249,115,22,0.10)' : 'rgba(249,115,22,0.07)' }],
-                pressed && !disabled && !active && { backgroundColor: P.sunken },
-                !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: P.hair },
-                disabled && { opacity: 0.4 },
-              ]}
-            >
-              {/* Icon tile */}
-              <View style={[s.iconTile, { backgroundColor: soft }]}>
-                <Ionicons name={a.icon} size={19} color={tint} />
-              </View>
+            <Animated.View key={a.id} style={curve}>
+              <Pressable
+                disabled={disabled}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onSelect(a, a.minutes);
+                  onClose();
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active, disabled }}
+                accessibilityLabel={`${a.label}, ${level.label} intensity, ${a.minutes} minutes`}
+                style={({ pressed }) => [
+                  s.row,
+                  { backgroundColor: C.track, borderColor: active ? C.accent : 'transparent' },
+                  pressed && !disabled && s.rowPressed,
+                  disabled && s.rowDisabled,
+                ]}
+              >
+                <View style={[s.iconTile, { backgroundColor: C.raised }]}>
+                  <Ionicons name={a.icon} size={19} color={C.label} />
+                </View>
 
-              {/* Name + MET */}
-              <View style={s.rowMeta}>
-                <Text style={[s.rowLabel, { color: P.text }]}>{a.label}</Text>
-                <Text style={[s.rowMetValue, { color: P.textFaint }]}>MET {a.met.toFixed(1)}</Text>
-              </View>
-
-              {/* Duration + status */}
-              <View style={s.rowRight}>
-                <Text style={[s.rowMins, { color: P.text }]}>
-                  {a.minutes}
-                  <Text style={[s.rowMinsUnit, { color: P.textFaint }]}> min</Text>
-                </Text>
-                {active ? (
-                  <View style={s.currentPill}>
-                    <Ionicons name="checkmark" size={10} color="#fff" />
-                    <Text style={s.currentPillText}>CURRENT</Text>
+                <View style={s.rowMeta}>
+                  <View style={s.labelRow}>
+                    <Text style={[s.rowLabel, { color: C.label }]} numberOfLines={1}>{a.label}</Text>
+                    {i === 0 && !disabled && (
+                      <View style={[s.fastPill, { backgroundColor: `${C.accent}24` }]}>
+                        <Text style={[s.fastText, { color: C.accent }]}>Fastest</Text>
+                      </View>
+                    )}
                   </View>
-                ) : (
-                  <Text style={[s.rowBurnLabel, { color: P.textFaint }]}>
-                    to burn {calLabel} cal
+                  <View style={s.intensityRow}>
+                    {[1, 2, 3].map(n => (
+                      <View
+                        key={n}
+                        style={[s.intensityBar, { height: 4 + n * 3, backgroundColor: n <= level.level ? C.label : C.hair }]}
+                      />
+                    ))}
+                    <Text style={[s.intensityText, { color: C.secondary }]}>
+                      {active ? 'Current pick' : level.label}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={s.timeCol}>
+                  <Text style={[s.rowMins, { color: C.label }]}>
+                    {a.minutes}
+                    <Text style={[s.rowMinsUnit, { color: C.secondary }]}> min</Text>
                   </Text>
-                )}
-              </View>
-            </Pressable>
+                  <View style={[s.timeTrack, { backgroundColor: C.hair }]}>
+                    <View style={[s.timeFill, { width: `${(a.minutes / longest) * 100}%`, backgroundColor: C.label }]} />
+                  </View>
+                </View>
+              </Pressable>
+            </Animated.View>
           );
         })}
-      </ScrollView>
+      </Animated.ScrollView>
     </AppModal>
   );
 }
@@ -165,139 +196,54 @@ export function BurnActivityPicker({
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  // Header card (always dark)
-  header: {
-    marginHorizontal: 16,
-    marginTop:        4,
-    marginBottom:     12,
-    backgroundColor:  '#1C1C1E',
-    borderRadius:     20,
-    paddingHorizontal: 20,
-    paddingVertical:   18,
-  },
-  headerBadge: {
-    flexDirection:  'row',
-    alignItems:     'center',
-    gap:            6,
-    marginBottom:   12,
-  },
-  headerBadgeDot: {
-    width:           7,
-    height:          7,
-    borderRadius:    3.5,
-    backgroundColor: O,
-  },
-  headerBadgeText: {
-    fontSize:      10,
-    fontWeight:    '800',
-    letterSpacing: 1.4,
-    color:         O,
-  },
-  headerRow: {
-    flexDirection:  'row',
-    alignItems:     'flex-end',
-    justifyContent: 'space-between',
-  },
-  heroWrap: {
-    flexDirection: 'row',
-    alignItems:    'baseline',
-    gap:           6,
-  },
+  header: { paddingHorizontal: 22, paddingBottom: 10 },
+  eyebrow: { fontSize: 15, fontWeight: '500' },
+  valueRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 2 },
   heroNum: {
-    fontSize:      52,
-    fontWeight:    '800',
-    letterSpacing: -2,
-    color:         '#FFFFFF',
-    lineHeight:    56,
-  },
-  heroUnit: {
-    fontSize:   16,
+    fontSize: 64,
     fontWeight: '600',
-    color:      'rgba(255,255,255,0.55)',
-    marginBottom: 4,
+    letterSpacing: -2.2,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
-  weightPill: {
-    flexDirection:     'row',
-    alignItems:        'center',
-    gap:               5,
-    backgroundColor:   'rgba(255,255,255,0.10)',
-    paddingHorizontal: 12,
-    paddingVertical:   7,
-    borderRadius:      99,
-    marginBottom:      4,
+  heroUnit: { fontSize: 22, fontWeight: '500', marginLeft: 4, marginBottom: 10 },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    marginTop: 8,
   },
-  weightPillText: {
-    fontSize:   13,
-    fontWeight: '700',
-    color:      '#FFFFFF',
-  },
+  pillText: { fontSize: 15, fontWeight: '500', fontVariant: ['tabular-nums'] },
 
-  // List
-  listContent: {
-    paddingHorizontal: 16,
-    paddingBottom:     20,
-  },
+  list: { height: LIST_H, flexGrow: 0 },
+  listContent: { paddingHorizontal: 20, paddingVertical: EDGE_PAD, gap: ROW_GAP },
   row: {
-    flexDirection:  'row',
-    alignItems:     'center',
-    gap:            14,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderRadius:   16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: ROW_H,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 2,
   },
-  rowActive: {
-    borderRadius: 16,
-  },
-  iconTile: {
-    width:           46,
-    height:          46,
-    borderRadius:    14,
-    alignItems:      'center',
-    justifyContent:  'center',
-  },
-  rowMeta: {
-    flex: 1,
-    gap:  3,
-  },
-  rowLabel: {
-    fontSize:      15,
-    fontWeight:    '700',
-    letterSpacing: -0.2,
-  },
-  rowMetValue: {
-    fontSize:   11,
-    fontWeight: '600',
-  },
-  rowRight: {
-    alignItems: 'flex-end',
-    gap:         4,
-  },
-  rowMins: {
-    fontSize:      22,
-    fontWeight:    '800',
-    letterSpacing: -0.5,
-  },
-  rowMinsUnit: {
-    fontSize:   13,
-    fontWeight: '600',
-  },
-  rowBurnLabel: {
-    fontSize:   11,
-    fontWeight: '500',
-  },
-  currentPill: {
-    flexDirection:     'row',
-    alignItems:        'center',
-    gap:               4,
-    backgroundColor:   O,
-    paddingHorizontal: 8,
-    paddingVertical:   3,
-    borderRadius:      99,
-  },
-  currentPillText: {
-    fontSize:      10,
-    fontWeight:    '800',
-    color:         '#FFFFFF',
-    letterSpacing: 0.4,
-  },
+  rowPressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
+  rowDisabled: { opacity: 0.4 },
+  iconTile: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  rowMeta: { flex: 1, gap: 5 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowLabel: { flexShrink: 1, fontSize: 17, fontWeight: '500', letterSpacing: -0.4 },
+  fastPill: { height: 20, paddingHorizontal: 8, borderRadius: 10, justifyContent: 'center' },
+  fastText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
+  intensityRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
+  intensityBar: { width: 4, borderRadius: 2 },
+  intensityText: { fontSize: 13, fontWeight: '500', marginLeft: 4 },
+  timeCol: { alignItems: 'flex-end', gap: 6, width: 72 },
+  rowMins: { fontSize: 20, fontWeight: '600', letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
+  rowMinsUnit: { fontSize: 13, fontWeight: '600', letterSpacing: 0 },
+  timeTrack: { width: '100%', height: 4, borderRadius: 2, overflow: 'hidden' },
+  timeFill: { height: '100%', borderRadius: 2 },
 });

@@ -288,7 +288,7 @@ function LogWorkoutSheet({
               reps: parseInt(s.reps) || undefined,
               weight: s.weight.trim() === ""
                 ? undefined
-                : units.toKg(parseFloat(s.weight), units.weightUnit),
+                : units.toKg(parseFloat(s.weight), s.unit ?? units.weightUnit),
               weight_unit: "kg" as const,
             })),
           ),
@@ -798,7 +798,7 @@ function EditExerciseSummaryRow({
   });
   const firstSet = exercise.sets[0];
   const preview = firstSet
-    ? `${firstSet.reps || "–"} reps × ${firstSet.weight || "–"} ${weightUnit}`
+    ? `${firstSet.reps || "–"} reps × ${firstSet.weight || "–"} ${firstSet.unit ?? weightUnit}`
     : "Add set details";
 
   return (

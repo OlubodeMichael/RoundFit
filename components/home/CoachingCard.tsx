@@ -6,8 +6,10 @@ import {
   LivingMascot,
   actionFromDirective,
 } from "@/components/mascot/LivingMascot";
-import { GradientCard } from "@/components/ui/GradientCard";
+import { ListCard, listColors } from "@/components/home/ListCard";
+import * as Haptics from "expo-haptics";
 import { AppModal } from "@/components/ui/AppModal";
+import { SheetDivider, SheetGroup, SheetLabel, useSheetColors } from "@/components/ui/sheet-kit";
 import { useCoachingBadge } from "@/hooks/use-coaching-badge";
 import { useDailyCoaching } from "@/hooks/use-daily-coaching";
 import { usePalette } from "@/lib/log-theme";
@@ -43,6 +45,14 @@ function accentFor(directive: Directive, P: Palette): { main: string; soft: stri
   }
 }
 
+const FOCUS_LABEL: Record<CoachingFocus, string> = {
+  training: "Training",
+  nutrition: "Nutrition",
+  hydration: "Hydration",
+  sleep: "Sleep",
+  recovery: "Recovery",
+};
+
 const CONFIDENCE_CHIP: Record<DailyCoachingDecision["confidence"], string | null> = {
   full: null,
   partial: "Partial data",
@@ -68,6 +78,7 @@ export interface CoachingCardProps {
  */
 export function CoachingCard({ delay = 0 }: CoachingCardProps) {
   const P = usePalette();
+  const C = useSheetColors();
   const { decision, message } = useDailyCoaching();
   const { count: badge, markOpened } = useCoachingBadge(decision);
   const [whyOpen, setWhyOpen] = useState(false);
@@ -89,78 +100,80 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
   };
 
   const gap = decision.nutrition_gap;
+  const c = listColors(P.isDark);
 
   return (
     <>
-      <GradientCard
-        variant="insight"
-        palette={{ card: P.card, cardEdge: P.cardEdge, isDark: P.isDark }}
-        delay={delay}
-      >
+      <ListCard card={P.card} isDark={P.isDark} delay={delay}>
         <Pressable
-          onPress={openWhy}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            openWhy();
+          }}
           accessibilityRole="button"
-          accessibilityLabel={`Coach: ${message.title}. Tap for why.`}
-          style={({ pressed }) => [s.body, pressed && { opacity: 0.9 }]}
+          accessibilityLabel={`Coach: ${message.title}. ${message.message}. Tap for why.`}
+          style={({ pressed }) => [s.body, pressed && { backgroundColor: c.track }]}
         >
-          <View style={s.mascotCol}>
-            <LivingMascot action={mascotAction} size={64} />
-            {badge > 0 && (
-              <View style={[s.badge, { backgroundColor: accent.main }]}>
-                <Text style={s.badgeText}>{badge}</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={s.copy}>
-            <View style={s.titleRow}>
-              <View style={[s.focusTile, { backgroundColor: accent.soft }]}>
-                <Ionicons name={focusIcon} size={13} color={accent.main} />
-              </View>
-              <Text style={[s.title, { color: P.text }]} numberOfLines={1}>
-                {message.title}
-              </Text>
-              {chip && (
-                <View style={[s.chip, { backgroundColor: P.hair }]}>
-                  <Text style={[s.chipText, { color: P.textFaint }]}>{chip}</Text>
+          {/* Coach + today's call */}
+          <View style={s.head}>
+            <View style={[s.mascotBubble, { backgroundColor: accent.soft }]}>
+              <LivingMascot action={mascotAction} size={56} />
+              {badge > 0 && (
+                <View style={[s.badge, { backgroundColor: accent.main, borderColor: P.card }]}>
+                  <Text style={s.badgeText}>{badge}</Text>
                 </View>
               )}
             </View>
-
-            <Text style={[s.message, { color: P.textDim }]}>{message.message}</Text>
-
-            <View style={s.whyRow}>
-              <Ionicons
-                name="help-circle-outline"
-                size={13}
-                color={accent.main}
-              />
-              <Text style={[s.whyText, { color: accent.main }]}>Why this?</Text>
+            <View style={s.headCopy}>
+              <Text style={[s.eyebrow, { color: c.secondary }]}>Today&apos;s coach</Text>
+              <Text style={[s.title, { color: c.label }]} numberOfLines={1}>
+                {message.title}
+              </Text>
+              <View style={s.chips}>
+                <View style={[s.chip, { backgroundColor: accent.soft }]}>
+                  <Ionicons name={focusIcon} size={12} color={accent.main} />
+                  <Text style={[s.chipText, { color: accent.main }]}>{FOCUS_LABEL[decision.focus]}</Text>
+                </View>
+                {chip && (
+                  <View style={[s.chip, { backgroundColor: c.track }]}>
+                    <Text style={[s.chipText, { color: c.secondary }]}>{chip}</Text>
+                  </View>
+                )}
+              </View>
             </View>
           </View>
+
+          {/* The coach "speaking": message in a soft bubble */}
+          <View style={[s.bubble, { backgroundColor: c.track }]}>
+            <View style={[s.bubbleTail, { backgroundColor: c.track }]} />
+            <Text style={[s.message, { color: c.label }]}>{message.message}</Text>
+          </View>
+
+          <View style={s.whyRow}>
+            <Text style={[s.whyText, { color: accent.main }]}>Why this?</Text>
+            <Ionicons name="chevron-forward" size={15} color={accent.main} />
+          </View>
         </Pressable>
-      </GradientCard>
+      </ListCard>
 
       <AppModal
         visible={whyOpen}
         onClose={() => setWhyOpen(false)}
         title="Why this?"
-        sheetHeight={0.5}
+        sheetHeight="auto"
       >
         <ScrollView
+          style={s.modalScroll}
           contentContainerStyle={s.modalBody}
           showsVerticalScrollIndicator={false}
         >
-          <Text style={[s.reasonLabel, { color: P.textFaint }]}>
-            TODAY'S CALL
-          </Text>
-          <Text style={[s.reason, { color: P.text }]}>
-            {decision.primary_reason}
-          </Text>
-
-          {gap && (
-            <View style={[s.detailBox, { backgroundColor: P.sunken }]}>
-              <Text style={[s.detailText, { color: P.textDim }]}>
+          <SheetLabel>Today&apos;s call</SheetLabel>
+          <SheetGroup style={s.reasonCard}>
+            <Text style={[s.reason, { color: C.label }]}>
+              {decision.primary_reason}
+            </Text>
+            {gap && (
+              <Text style={[s.detailText, { color: C.secondary }]}>
                 Averaging {Math.round(gap.avg_consumed)}
                 {gap.nutrient === "protein" ? "g" : " cal"} of{" "}
                 {Math.round(gap.target)}
@@ -168,27 +181,27 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
                 {gap.days_under} of {gap.logged_days} logged{" "}
                 {gap.logged_days === 1 ? "day" : "days"}.
               </Text>
-            </View>
-          )}
+            )}
+          </SheetGroup>
 
           {decision.dropped.length > 0 && (
-            <View style={s.droppedBlock}>
-              <Text style={[s.reasonLabel, { color: P.textFaint }]}>
-                ALSO CONSIDERED
-              </Text>
-              {decision.dropped.map((d, i) => (
-                <View key={i} style={s.droppedRow}>
-                  <View style={[s.droppedDot, { backgroundColor: P.textFaint }]} />
-                  <Text style={[s.droppedText, { color: P.textDim }]}>{d}</Text>
-                </View>
-              ))}
-              <Text style={[s.droppedNote, { color: P.textFaint }]}>
+            <>
+              <SheetLabel style={s.labelGap}>Also considered</SheetLabel>
+              <SheetGroup>
+                {decision.dropped.map((d, i) => (
+                  <View key={i}>
+                    {i > 0 && <SheetDivider />}
+                    <Text style={[s.droppedText, { color: C.label }]}>{d}</Text>
+                  </View>
+                ))}
+              </SheetGroup>
+              <Text style={[s.droppedNote, { color: C.secondary }]}>
                 Held back so today stays focused on one thing.
               </Text>
-            </View>
+            </>
           )}
 
-          <Text style={[s.sourceNote, { color: P.textFaint }]}>
+          <Text style={[s.sourceNote, { color: C.tertiary }]}>
             {SOURCE_LABEL[message.source]}
           </Text>
         </ScrollView>
@@ -199,137 +212,136 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
 
 const s = StyleSheet.create({
   body: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 14,
     padding: 16,
+    gap: 14,
   },
-  mascotCol: {
-    position: "relative",
+  head: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  mascotBubble: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
   badge: {
     position: "absolute",
-    top: 0,
+    top: -2,
     right: -2,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     paddingHorizontal: 5,
     alignItems: "center",
     justifyContent: "center",
   },
   badgeText: {
     color: "#fff",
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  copy: {
+  headCopy: {
     flex: 1,
-    gap: 7,
     minWidth: 0,
+    gap: 2,
   },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  focusTile: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
+  eyebrow: {
+    fontSize: 15,
+    fontWeight: "500",
   },
   title: {
-    flexShrink: 1,
-    fontSize: 16,
-    fontWeight: "800",
-    letterSpacing: -0.3,
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.5,
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 4,
   },
   chip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   chipText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.2,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  bubble: {
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  // Small rotated square pointing up at the mascot, so the bubble reads as speech.
+  bubbleTail: {
+    position: "absolute",
+    top: -5,
+    left: 30,
+    width: 12,
+    height: 12,
+    borderRadius: 2,
+    transform: [{ rotate: "45deg" }],
   },
   message: {
-    fontSize: 13,
-    lineHeight: 19,
-    fontWeight: "500",
+    fontSize: 15,
+    lineHeight: 21,
+    letterSpacing: -0.2,
   },
   whyRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    marginTop: 1,
+    gap: 2,
   },
   whyText: {
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: -0.1,
+    fontSize: 15,
+    fontWeight: "600",
   },
   // Modal
+  modalScroll: { flexGrow: 0, flexShrink: 1 },
   modalBody: {
-    paddingHorizontal: 24,
-    paddingTop: 4,
-    paddingBottom: 24,
-    gap: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
   },
-  reasonLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.4,
+  reasonCard: {
+    padding: 16,
+    gap: 8,
   },
   reason: {
     fontSize: 17,
-    fontWeight: "700",
-    letterSpacing: -0.3,
-    lineHeight: 24,
-  },
-  detailBox: {
-    borderRadius: 14,
-    padding: 14,
+    fontWeight: "600",
+    letterSpacing: -0.4,
+    lineHeight: 23,
   },
   detailText: {
-    fontSize: 13,
-    lineHeight: 19,
-    fontWeight: "500",
+    fontSize: 15,
+    lineHeight: 20,
   },
-  droppedBlock: {
-    gap: 8,
-    marginTop: 4,
-  },
-  droppedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-  },
-  droppedDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
+  labelGap: { marginTop: 20 },
   droppedText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
+    fontSize: 17,
+    letterSpacing: -0.4,
+    lineHeight: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   droppedNote: {
-    fontSize: 11,
-    fontWeight: "500",
-    fontStyle: "italic",
-    marginTop: 2,
+    fontSize: 13,
+    marginTop: 8,
+    paddingHorizontal: 4,
   },
   sourceNote: {
-    fontSize: 11,
-    fontWeight: "600",
-    letterSpacing: 0.2,
-    marginTop: 6,
+    fontSize: 13,
+    marginTop: 20,
+    paddingHorizontal: 4,
   },
 });

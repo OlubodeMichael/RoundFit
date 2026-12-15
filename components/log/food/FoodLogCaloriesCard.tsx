@@ -1,7 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { GradientCard, getCardAccent } from '@/components/ui/GradientCard';
 import { usePalette } from '@/lib/log-theme';
+
+const ORANGE = '#F97316';
+const RED = '#EF4444';
 
 export interface FoodLogCaloriesCardProps {
   remaining: number;
@@ -9,188 +11,115 @@ export interface FoodLogCaloriesCardProps {
   mealGoal: number;
   eatenPct: number;
   isToday: boolean;
-  delay?: number;
 }
 
-function StatColumn({
-  label,
-  value,
-  valueColor,
-  labelColor,
-}: {
-  label: string;
-  value: string;
-  valueColor: string;
-  labelColor: string;
-}) {
-  return (
-    <View style={styles.statCol}>
-      <Text style={[styles.statLabel, { color: labelColor }]}>{label}</Text>
-      <Text style={[styles.statValue, { color: valueColor }]}>{value}</Text>
-    </View>
-  );
-}
-
+/** Calories remaining for the viewed day: hero number, progress bar, and an eaten / remaining / goal strip. */
 export function FoodLogCaloriesCard({
   remaining,
   totalCalories,
   mealGoal,
   eatenPct,
   isToday,
-  delay = 80,
 }: FoodLogCaloriesCardProps) {
   const P = usePalette();
-  const accent = getCardAccent('calories', P.isDark);
-  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
+  const label = P.isDark ? '#FFFFFF' : '#000000';
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
+  const track = P.isDark ? '#2C2C2E' : '#F2F2F7';
+
+  const over = remaining < 0;
+  const accent = over ? RED : ORANGE;
   const pct = Math.round(Math.min(Math.max(eatenPct, 0), 1) * 100);
-  const progressWidth = `${pct}%` as `${number}%`;
 
   return (
-    <GradientCard
-      variant="calories"
-      palette={palette}
-      layout="full"
-      corner="top-right"
-      delay={delay}
-      style={styles.card}
-      contentStyle={[styles.inner, { borderColor: accent.iconSoft }]}
+    <View
+      style={[
+        s.card,
+        {
+          backgroundColor: P.card,
+          borderColor: P.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+          shadowOpacity: P.isDark ? 0 : 0.06,
+        },
+      ]}
+      accessible
+      accessibilityLabel={`${Math.abs(remaining).toLocaleString()} calories ${over ? 'over' : 'remaining'}. ${totalCalories.toLocaleString()} eaten of ${mealGoal.toLocaleString()}. ${pct} percent of goal.`}
     >
-      <View style={styles.heroRow}>
-        <View style={styles.heroCopy}>
-          <Text style={[styles.eyebrow, { color: P.textFaint }]}>
-            Calories remaining
-          </Text>
-          <Text style={[styles.heroValue, { color: P.text }]}>
-            {Math.max(0, remaining).toLocaleString()}
-          </Text>
-          <Text style={[styles.heroUnit, { color: accent.iconBg }]}>kcal left</Text>
-        </View>
-        <View style={styles.goalMeta}>
-          <Text style={[styles.pillValue, { color: accent.iconBg }]}>{pct}%</Text>
-          <Text style={[styles.pillLabel, { color: P.textFaint }]}>of goal</Text>
+      <View style={s.head}>
+        <Text style={[s.eyebrow, { color: secondary }]}>
+          {over ? 'Over your goal' : 'Calories remaining'}
+        </Text>
+        <View style={[s.pill, { backgroundColor: `${accent}1F` }]}>
+          <Text style={[s.pillText, { color: accent }]}>{pct}% of goal</Text>
         </View>
       </View>
 
-      <View style={[styles.track, { backgroundColor: P.sunken }]}>
-        <View
-          style={[
-            styles.fill,
-            { width: progressWidth, backgroundColor: accent.iconBg },
-          ]}
-        />
+      <Text style={[s.hero, { color: label }]} numberOfLines={1} adjustsFontSizeToFit>
+        {Math.abs(remaining).toLocaleString()}
+        <Text style={[s.heroUnit, { color: over ? RED : secondary }]}>
+          {over ? ' kcal over' : ' kcal left'}
+        </Text>
+      </Text>
+
+      <View style={[s.bar, { backgroundColor: track }]}>
+        <View style={[s.fill, { width: `${pct}%`, backgroundColor: accent }]} />
       </View>
 
-      <View style={[styles.foot, { borderTopColor: P.hair }]}>
-        <StatColumn
-          label={isToday ? 'EATEN' : 'ATE'}
-          value={totalCalories.toLocaleString()}
-          valueColor={P.text}
-          labelColor={P.textFaint}
-        />
-        <View style={[styles.vDiv, { backgroundColor: P.hair }]} />
-        <StatColumn
-          label="REMAINING"
-          value={Math.max(0, remaining).toLocaleString()}
-          valueColor={P.sage}
-          labelColor={P.textFaint}
-        />
-        <View style={[styles.vDiv, { backgroundColor: P.hair }]} />
-        <StatColumn
-          label="GOAL"
-          value={mealGoal.toLocaleString()}
-          valueColor={P.textDim}
-          labelColor={P.textFaint}
-        />
+      <View style={[s.stats, { backgroundColor: track }]}>
+        <Stat label={isToday ? 'Eaten' : 'Ate'} value={totalCalories} labelColor={secondary} valueColor={label} />
+        <View style={[s.vDiv, { backgroundColor: P.isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }]} />
+        <Stat label="Remaining" value={Math.max(0, remaining)} labelColor={secondary} valueColor={label} />
+        <View style={[s.vDiv, { backgroundColor: P.isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }]} />
+        <Stat label="Goal" value={mealGoal} labelColor={secondary} valueColor={label} />
       </View>
-    </GradientCard>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { width: '100%' },
-  inner: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 16,
-    gap: 14,
-    borderRadius: 20,
+function Stat({
+  label,
+  value,
+  labelColor,
+  valueColor,
+}: {
+  label: string;
+  value: number;
+  labelColor: string;
+  valueColor: string;
+}) {
+  return (
+    <View style={s.stat}>
+      <Text style={[s.statLabel, { color: labelColor }]}>{label}</Text>
+      <Text style={[s.statValue, { color: valueColor }]}>{Math.round(value).toLocaleString()}</Text>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  card: {
+    borderRadius: 24,
+    padding: 18,
     borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  heroRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  heroCopy: {
-    flex: 1,
-    gap: 4,
-    minWidth: 0,
-  },
-  eyebrow: {
-    fontSize: 11,
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  eyebrow: { fontSize: 15, fontWeight: '500' },
+  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  pillText: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  hero: {
+    fontSize: 44,
     fontWeight: '700',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  heroValue: {
-    fontSize: 42,
-    fontWeight: '800',
-    letterSpacing: -1.6,
-    lineHeight: 46,
+    letterSpacing: -1.5,
+    marginTop: 6,
     fontVariant: ['tabular-nums'],
   },
-  heroUnit: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  goalMeta: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    gap: 2,
-    minWidth: 56,
-  },
-  pillValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    fontVariant: ['tabular-nums'],
-  },
-  pillLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-  },
-  track: {
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  foot: {
-    flexDirection: 'row',
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  vDiv: { width: StyleSheet.hairlineWidth },
-  statCol: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 4,
-  },
-  statLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  statValue: {
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    fontVariant: ['tabular-nums'],
-  },
+  heroUnit: { fontSize: 17, fontWeight: '500', letterSpacing: 0 },
+  bar: { height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 14 },
+  fill: { height: '100%', borderRadius: 5 },
+  stats: { flexDirection: 'row', borderRadius: 16, paddingVertical: 12, marginTop: 16 },
+  vDiv: { width: StyleSheet.hairlineWidth, marginVertical: 2 },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statLabel: { fontSize: 13, fontWeight: '500' },
+  statValue: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

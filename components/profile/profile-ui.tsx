@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { UserAvatar } from '@/components/profile/UserAvatar';
-import { IconBox, type SettingsPalette } from '@/components/profile/settings-ui';
+import { type SettingsPalette } from '@/components/profile/settings-ui';
 
 // ── Header ────────────────────────────────────────────────────────────────────
 
@@ -139,33 +139,44 @@ export function ProfileGroup({
   );
 }
 
-// ── Row (plain inline icon + label + optional value + chevron) ────────────────
+// ── Row (iOS Settings style: coloured icon tile + label + value + chevron) ────
+
+/** Fallback icon-tile colour when a row doesn't name one (iOS "General" grey). */
+const DEFAULT_TILE = '#8E8E93';
 
 export function ProfileRow({
-  P, icon: Icon, label, value, onPress, color, hideChevron, bold, filled,
+  P, icon: Icon, label, value, onPress, color, iconBg, hideChevron, bold, filled,
 }: {
   P:            SettingsPalette;
   icon:         LucideIcon;
   label:        string;
   value?:       string;
   onPress:      () => void;
-  /** Tints the icon + label (e.g. destructive red). Defaults to neutral text. */
+  /** Tints the label (e.g. destructive red). Defaults to neutral text. */
   color?:       string;
+  /** Background of the rounded-square icon tile. */
+  iconBg?:      string;
   hideChevron?: boolean;
   /** Emphasise the label (e.g. Log Out / Delete Account). */
   bold?:        boolean;
-  /** Render the icon inside a filled color chip (e.g. Log Out / Delete Account). */
+  /** Use `color` for the icon tile too (e.g. Log Out / Delete Account). */
   filled?:      boolean;
 }) {
-  const tint = color ?? P.text;
+  const tile = iconBg ?? (filled && color ? color : DEFAULT_TILE);
   return (
-    <TouchableOpacity style={s.row} activeOpacity={0.7} onPress={onPress}>
-      {filled ? (
-        <IconBox Icon={Icon} P={P} color={tint} />
-      ) : (
-        <Icon size={20} color={tint} strokeWidth={2.1} />
-      )}
-      <Text style={[s.rowLabel, { color: tint }, bold && s.rowLabelBold]}>{label}</Text>
+    <TouchableOpacity
+      style={s.row}
+      activeOpacity={0.6}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${label}, ${value}` : label}
+    >
+      <View style={[s.tile, { backgroundColor: tile }]}>
+        <Icon size={17} color="#FFFFFF" strokeWidth={2.2} />
+      </View>
+      <Text style={[s.rowLabel, { color: color ?? P.text }, bold && s.rowLabelBold]} numberOfLines={1}>
+        {label}
+      </Text>
       {!!value && <Text style={[s.rowValue, { color: P.dim }]}>{value}</Text>}
       {!hideChevron && <ChevronRight size={18} color={P.faint} strokeWidth={2.4} />}
     </TouchableOpacity>
@@ -196,7 +207,7 @@ const s = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
 
   // User card
-  userCardWrap: { paddingHorizontal: 20, marginTop: 18 },
+  userCardWrap: { paddingHorizontal: 16, marginTop: 18 },
   userCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -204,8 +215,8 @@ const s = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 14,
     paddingVertical: 14,
-    borderWidth: 1,
-    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 20,
   },
   userCardBody: {
     flex: 1,
@@ -226,24 +237,29 @@ const s = StyleSheet.create({
   userCardEmail: { fontSize: 14, lineHeight: 18 },
 
   // Group
-  group: { paddingHorizontal: 20, marginTop: 18 },
+  group: { paddingHorizontal: 16, marginTop: 24 },
   groupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
-    paddingHorizontal: 2,
+    paddingHorizontal: 16,
   },
-  groupTitle: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2 },
-  card: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  groupTitle: { fontSize: 15, fontWeight: '500' },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, overflow: 'hidden' },
 
   // Row
   row: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
-    paddingHorizontal: 16, paddingVertical: 15,
+    paddingHorizontal: 16, minHeight: 52,
   },
-  rowLabel: { flex: 1, fontSize: 16, fontWeight: '500', letterSpacing: -0.2 },
-  rowLabelBold: { fontWeight: '700' },
-  rowValue: { fontSize: 15, marginRight: 4 },
-  divider: { height: StyleSheet.hairlineWidth, marginLeft: 50 },
+  tile: {
+    width: 30, height: 30, borderRadius: 8,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  rowLabel: { flex: 1, fontSize: 17, fontWeight: '400', letterSpacing: -0.4 },
+  rowLabelBold: { fontWeight: '600' },
+  rowValue: { fontSize: 17, letterSpacing: -0.4, marginRight: 2 },
+  // Starts under the label, like iOS: row padding 16 + tile 30 + gap 14.
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: 60 },
 });

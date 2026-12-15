@@ -2,7 +2,7 @@ import { getBackendTypeForCatalogId, getCatalogEntryById } from '@/config/workou
 import type { HealthData } from '@/context/health-context';
 import type { LogSetInput, LogWorkoutInput, Workout } from '@/context/workout-context';
 import { resolveSessionMetricsDelta } from '@/hooks/use-session-metrics';
-import type { SessionRecapData } from '@/types/session-recap';
+import type { SessionRecapData, SessionRecapExercise } from '@/types/session-recap';
 import type { SessionSet, WorkoutSession } from '@/types/workout-session';
 import { toLocalOffsetIso } from '@/utils/date';
 import { computeSessionScores } from '@/utils/session-scores';
@@ -129,7 +129,28 @@ export async function finishAndSaveWorkoutSession(
     volumeKg: totalVolume > 0 ? totalVolume : undefined,
     goalPercent: scores.goalPercent,
     isStrength,
+    maxHeartRate: resolvedMetrics.maxHeartRate,
+    startedAt: completed.startedAt,
+    endedAt,
+    exercises: summariseExercises(completed.sets),
+    sets: completed.sets.length > 0
+      ? completed.sets.map((x) => ({ exercise: x.exercise, reps: x.reps, weightKg: x.weightKg }))
+      : undefined,
   };
 
   return { workout, recapData };
+}
+
+/** Group logged sets by exercise, keeping first-logged order. */
+function summariseExercises(sets: SessionSet[]): SessionRecapExercise[] | undefined {
+  if (sets.length === 0) return undefined;
+  const byName = new Map<string, SessionRecapExercise>();
+  for (const set of sets) {
+    const row = byName.get(set.exercise) ?? { name: set.exercise, sets: 0, reps: 0, topWeightKg: 0 };
+    row.sets += 1;
+    row.reps += set.reps > 0 ? set.reps : 0;
+    row.topWeightKg = Math.max(row.topWeightKg, set.weightKg > 0 ? set.weightKg : 0);
+    byName.set(set.exercise, row);
+  }
+  return [...byName.values()];
 }

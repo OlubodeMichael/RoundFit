@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { useSheetColors } from '@/components/ui/sheet-kit';
 import { getExerciseCategoryAppearance } from '@/constants/exercise-category-icons';
 
 import { ExerciseOptionRow, type ExerciseOptionMode } from './ExerciseOptionRow';
@@ -36,9 +37,10 @@ export function ExerciseOptionGroup({
   onRemoveCustom,
 }: ExerciseOptionGroupProps) {
   const appearance = getExerciseCategoryAppearance(category);
+  const C = useSheetColors();
 
   return (
-    <View style={[s.card, { backgroundColor: surfaceColor, borderColor }]}>
+    <View style={[s.card, { backgroundColor: C.track }]}>
       {exercises.map((name, index) => (
         <ExerciseOptionRow
           key={name}
@@ -65,8 +67,7 @@ export function ExerciseOptionGroup({
 
 const s = StyleSheet.create({
   card: {
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
     overflow: 'hidden',
   },
 });

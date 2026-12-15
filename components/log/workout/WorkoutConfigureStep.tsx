@@ -296,7 +296,7 @@ function ExerciseOverviewRow({
   const preview = sets
     .filter((set) => set.reps !== '' || set.weight !== '')
     .slice(0, 3)
-    .map((set) => `${set.reps || '–'} × ${set.weight || '–'} ${weightUnit}`)
+    .map((set) => `${set.reps || '–'} × ${set.weight || '–'} ${set.unit ?? weightUnit}`)
     .join('  ·  ');
 
   return (

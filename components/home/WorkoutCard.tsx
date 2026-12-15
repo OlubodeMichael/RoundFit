@@ -1,21 +1,22 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { ComponentProps } from 'react';
 
 import { pendingWorkoutDurationMinutes } from '@/components/log/workout/workout-display';
-import { GradientCard, getCardAccent } from '@/components/ui/GradientCard';
+import {
+  HomeCardHeader,
+  LIST_TILE,
+  ListCard,
+  ListDivider,
+  SoftButton,
+  listColors,
+} from '@/components/home/ListCard';
 import type { Workout } from '@/context/workout-context';
 import type { WorkoutImportReviewItem } from '@/services/workout-import';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-
-const ROW_ICON_SIZE = 28;
 
 const WORKOUT_CONFIG: Record<string, { icon: IoniconName; label: string }> = {
   gym: { icon: 'barbell', label: 'Strength' },
@@ -86,8 +87,6 @@ export function WorkoutCard({
   onLogMore,
   onOpenPending,
 }: WorkoutCardProps) {
-  const accent = getCardAccent('workouts', P.isDark);
-  const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
   const sessionCount = workouts.length + pendingWorkouts.length;
   const hasAny = sessionCount > 0;
   const caption =
@@ -96,337 +95,184 @@ export function WorkoutCard({
       : `${sessionCount} session${sessionCount !== 1 ? 's' : ''} · ${totalCaloriesBurned.toLocaleString()} kcal burned`;
 
   return (
-    <GradientCard variant="workouts" palette={palette} corner="top-right" delay={delay}>
-      <Pressable
+    <ListCard card={P.card} isDark={P.isDark} delay={delay}>
+      <HomeCardHeader
+        title="Workouts"
+        caption={caption}
+        isDark={P.isDark}
+        addLabel="Log a workout"
         onPress={onLogMore}
-        disabled={!onLogMore}
-        style={({ pressed }) => [onLogMore && pressed && s.pressed]}
-      >
-        <View style={s.header}>
-          <View style={s.headerMain}>
-            <Text style={[s.headerTitle, { color: P.text }]}>Workouts</Text>
-            <Text style={[s.headerCaption, { color: P.textDim }]} numberOfLines={1}>
-              {caption}
-            </Text>
+      />
+
+      {!hasAny ? <EmptyWorkouts canLog={!!onLogMore} onPress={onLogMore} /> : null}
+
+      {workouts.map((w, i) => {
+        const cfg = WORKOUT_CONFIG[w.type] ?? WORKOUT_CONFIG.other;
+        const dots = INTENSITY_DOTS[w.intensity ?? 'moderate'] ?? 2;
+        const hasSets = w.sets && w.sets.length > 0;
+        return (
+          <View key={w.id}>
+            {i > 0 ? <ListDivider isDark={P.isDark} /> : null}
+            <WorkoutRow
+              P={P}
+              icon={cfg.icon}
+              color={P[ROW_ACCENTS[i % ROW_ACCENTS.length]]}
+              title={cfg.label}
+              meta={[fmtDuration(w.duration_mins), hasSets ? `${w.sets!.length} set${w.sets!.length !== 1 ? 's' : ''}` : null]}
+              dots={w.intensity ? dots : 0}
+              kcal={w.calories_burned}
+              onPress={onLogMore}
+            />
           </View>
-          {onLogMore ? (
-            <Ionicons name="chevron-forward" size={16} color={P.textFaint} />
-          ) : null}
-        </View>
-      </Pressable>
+        );
+      })}
 
-      <View style={[s.divider, { backgroundColor: P.hair }]} />
+      {pendingWorkouts.map((item, i) => {
+        const rowIndex = workouts.length + i;
+        return (
+          <View key={item.sample.uuid}>
+            {rowIndex > 0 ? <ListDivider isDark={P.isDark} /> : null}
+            <WorkoutRow
+              P={P}
+              icon={item.catalogEntry.icon}
+              color={P[ROW_ACCENTS[rowIndex % ROW_ACCENTS.length]]}
+              title={item.label}
+              meta={['Apple Fitness', fmtDuration(pendingWorkoutDurationMinutes(item))]}
+              dots={0}
+              kcal={item.caloriesBurned ?? 0}
+              onPress={onOpenPending ? () => onOpenPending(item.sample.uuid) : undefined}
+            />
+          </View>
+        );
+      })}
 
-      {!hasAny ? (
-        <EmptyBlock
-          P={P}
-          message={
-            onLogMore ? 'Log your first workout' : 'No workouts logged this day'
-          }
-          onPress={onLogMore}
-        />
-      ) : (
-        <View>
-          {workouts.map((w, i) => {
-            const cfg = WORKOUT_CONFIG[w.type] ?? WORKOUT_CONFIG.other;
-            const tintKey = ROW_ACCENTS[i % ROW_ACCENTS.length];
-            const fill = P[tintKey];
-            const dots = INTENSITY_DOTS[w.intensity ?? 'moderate'] ?? 2;
-            const hasSets = w.sets && w.sets.length > 0;
-
-            return (
-              <View key={w.id}>
-                {i > 0 ? (
-                  <View style={[s.rowDivider, { backgroundColor: P.hair }]} />
-                ) : null}
-                <Pressable
-                  onPress={onLogMore}
-                  disabled={!onLogMore}
-                  style={({ pressed }) => [
-                    s.row,
-                    onLogMore && pressed && { backgroundColor: P.sunken },
-                  ]}
-                >
-                  <View style={s.rowIconSlot}>
-                    <Ionicons name={cfg.icon} size={ROW_ICON_SIZE} color={fill} />
-                  </View>
-                  <View style={s.rowCopy}>
-                    <Text style={[s.rowTitle, { color: P.text }]}>
-                      {cfg.label}
-                    </Text>
-                    <View style={s.meta}>
-                      <Text style={[s.metaText, { color: P.textFaint }]}>
-                        {fmtDuration(w.duration_mins)}
-                      </Text>
-                      {w.intensity ? (
-                        <>
-                          <View
-                            style={[s.metaDot, { backgroundColor: P.textFaint }]}
-                          />
-                          <View style={s.intensityDots}>
-                            {[1, 2, 3].map((d) => (
-                              <View
-                                key={d}
-                                style={[
-                                  s.dot,
-                                  {
-                                    backgroundColor:
-                                      d <= dots ? fill : P.cardEdge,
-                                  },
-                                ]}
-                              />
-                            ))}
-                          </View>
-                        </>
-                      ) : null}
-                      {hasSets ? (
-                        <>
-                          <View
-                            style={[s.metaDot, { backgroundColor: P.textFaint }]}
-                          />
-                          <Text style={[s.metaText, { color: P.textFaint }]}>
-                            {w.sets!.length} set{w.sets!.length !== 1 ? 's' : ''}
-                          </Text>
-                        </>
-                      ) : null}
-                    </View>
-                  </View>
-                  <View style={s.rowStat}>
-                    <Text style={[s.rowValue, { color: P.text }]}>
-                      {Math.round(w.calories_burned)}
-                    </Text>
-                    <Text style={[s.rowUnit, { color: P.textFaint }]}>kcal</Text>
-                  </View>
-                </Pressable>
-              </View>
-            );
-          })}
-          {pendingWorkouts.map((item, i) => {
-            const rowIndex = workouts.length + i;
-            const tintKey = ROW_ACCENTS[rowIndex % ROW_ACCENTS.length];
-            const fill = P[tintKey];
-            const durationMins = pendingWorkoutDurationMinutes(item);
-            const canOpen = onOpenPending != null;
-
-            return (
-              <View key={item.sample.uuid}>
-                {rowIndex > 0 ? (
-                  <View style={[s.rowDivider, { backgroundColor: P.hair }]} />
-                ) : null}
-                <Pressable
-                  onPress={
-                    canOpen ? () => onOpenPending(item.sample.uuid) : undefined
-                  }
-                  disabled={!canOpen}
-                  style={({ pressed }) => [
-                    s.row,
-                    canOpen && pressed && { backgroundColor: P.sunken },
-                  ]}
-                >
-                  <View style={s.rowIconSlot}>
-                    <Ionicons
-                      name={item.catalogEntry.icon}
-                      size={ROW_ICON_SIZE}
-                      color={fill}
-                    />
-                  </View>
-                  <View style={s.rowCopy}>
-                    <Text style={[s.rowTitle, { color: P.text }]}>
-                      {item.label}
-                    </Text>
-                    <View style={s.meta}>
-                      <Text style={[s.metaText, { color: P.textFaint }]}>
-                        Apple Fitness
-                      </Text>
-                      <View
-                        style={[s.metaDot, { backgroundColor: P.textFaint }]}
-                      />
-                      <Text style={[s.metaText, { color: P.textFaint }]}>
-                        {fmtDuration(durationMins)}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={s.rowStat}>
-                    <Text style={[s.rowValue, { color: P.text }]}>
-                      {Math.round(item.caloriesBurned ?? 0)}
-                    </Text>
-                    <Text style={[s.rowUnit, { color: P.textFaint }]}>kcal</Text>
-                  </View>
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
-      )}
-
-      {onLogMore && hasAny ? (
-        <>
-          <View style={[s.divider, { backgroundColor: P.hair }]} />
-          <TouchableOpacity
-            onPress={onLogMore}
-            activeOpacity={0.7}
-            style={s.footer}
-          >
-            <Ionicons name="add" size={ROW_ICON_SIZE} color={accent.iconBg} />
-            <Text style={[s.footerLabel, { color: P.text }]}>Log a workout</Text>
-            <Ionicons name="chevron-forward" size={16} color={P.textFaint} />
-          </TouchableOpacity>
-        </>
+      {hasAny ? (
+        onLogMore ? <SoftButton label="Log a workout" isDark={P.isDark} onPress={onLogMore} /> : <View style={{ height: 8 }} />
       ) : null}
-    </GradientCard>
+    </ListCard>
   );
 }
 
-function EmptyBlock({
-  P,
-  message,
-  onPress,
-}: {
-  P: WorkoutCardPalette;
-  message: string;
-  onPress?: () => void;
-}) {
-  const content = (
-    <View style={s.empty}>
-      <Ionicons
-        name={onPress ? 'add-circle' : 'barbell'}
-        size={ROW_ICON_SIZE}
-        color={P.textFaint}
-      />
-      <Text style={[s.emptyText, { color: P.textFaint }]}>{message}</Text>
-    </View>
-  );
+const WORKOUT_PHOTO = require('@/assets/images/meals/workout.jpg');
 
-  if (!onPress) return content;
-
+/** Empty state: a photo banner that invites a session, matching the meal photos. */
+function EmptyWorkouts({ canLog, onPress }: { canLog: boolean; onPress?: () => void }) {
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [pressed && s.pressed]}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={canLog ? 'Time to move. Log a workout' : 'Rest day. No workouts logged this day'}
+      style={({ pressed }) => [s.banner, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
     >
-      {content}
+      <Image source={WORKOUT_PHOTO} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0.62)', 'rgba(0,0,0,0.15)']}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={s.bannerCopy}>
+        <Text style={s.bannerTitle}>{canLog ? 'Time to move' : 'Rest day'}</Text>
+        <Text style={s.bannerSub} numberOfLines={2}>
+          {canLog ? 'Log a session or sync\nfrom Apple Fitness' : 'No workouts logged this day'}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function WorkoutRow({
+  P,
+  icon,
+  color,
+  title,
+  meta,
+  dots,
+  kcal,
+  onPress,
+}: {
+  P: WorkoutCardPalette;
+  icon: IoniconName;
+  color: string;
+  title: string;
+  meta: (string | null)[];
+  /** Intensity 1-3, or 0 to hide. */
+  dots: number;
+  kcal: number;
+  onPress?: () => void;
+}) {
+  const c = listColors(P.isDark);
+  const parts = meta.filter(Boolean) as string[];
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityLabel={`${title}, ${parts.join(', ')}, ${Math.round(kcal)} calories`}
+      style={({ pressed }) => [s.row, onPress && pressed && { backgroundColor: c.track }]}
+    >
+      <View style={[s.tile, { backgroundColor: `${color}26` }]}>
+        <Ionicons name={icon} size={21} color={color} />
+      </View>
+      <View style={s.rowCopy}>
+        <Text style={[s.rowTitle, { color: c.label }]} numberOfLines={1}>
+          {title}
+        </Text>
+        <View style={s.meta}>
+          <Text style={[s.metaText, { color: c.secondary }]} numberOfLines={1}>
+            {parts.join(' · ')}
+          </Text>
+          {dots > 0 ? (
+            <View style={s.intensityDots}>
+              {[1, 2, 3].map((d) => (
+                <View key={d} style={[s.dot, { backgroundColor: d <= dots ? color : c.track }]} />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      </View>
+      <Text style={[s.rowValue, { color: c.label }]}>
+        {Math.round(kcal).toLocaleString()}
+        <Text style={[s.rowUnit, { color: c.secondary }]}> kcal</Text>
+      </Text>
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  pressed: { opacity: 0.88 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 14,
-    gap: 8,
-  },
-  headerMain: {
-    flex: 1,
-    gap: 4,
-    minWidth: 0,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.45,
-    lineHeight: 24,
-  },
-  headerCaption: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.15,
-    lineHeight: 18,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 16,
-  },
-  empty: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 18,
-  },
-  emptyText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 10,
+    minHeight: 60,
   },
-  rowDivider: {
-    height: StyleSheet.hairlineWidth,
+  banner: {
+    height: 128,
     marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 18,
+    overflow: 'hidden',
+    justifyContent: 'center',
   },
-  rowIconSlot: {
-    width: ROW_ICON_SIZE,
+  bannerCopy: { paddingHorizontal: 16, gap: 4 },
+  bannerTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
+  bannerSub: { color: 'rgba(255,255,255,0.85)', fontSize: 14, fontWeight: '500', lineHeight: 19 },
+  tile: {
+    width: LIST_TILE,
+    height: LIST_TILE,
+    borderRadius: LIST_TILE / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowCopy: {
-    flex: 1,
-    gap: 3,
-    minWidth: 0,
-  },
-  rowTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  meta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  metaText: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  metaDot: {
-    width: 2,
-    height: 2,
-    borderRadius: 1,
-    opacity: 0.5,
-  },
-  intensityDots: {
-    flexDirection: 'row',
-    gap: 3,
-  },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-  },
-  rowStat: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  rowValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    fontVariant: ['tabular-nums'],
-  },
-  rowUnit: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  footerLabel: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  rowCopy: { flex: 1, minWidth: 0, gap: 2 },
+  rowTitle: { fontSize: 16, fontWeight: '500', letterSpacing: -0.3 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaText: { fontSize: 14, letterSpacing: -0.1, flexShrink: 1 },
+  intensityDots: { flexDirection: 'row', gap: 3 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  rowValue: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  rowUnit: { fontSize: 14, fontWeight: '400' },
 });

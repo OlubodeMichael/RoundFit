@@ -1,12 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View,
 } from 'react-native';
 
 import { AppModal } from '@/components/ui/AppModal';
+import { SheetButton, SheetDivider, SheetGroup, SheetLabel, sheetColors } from '@/components/ui/sheet-kit';
 import { PICKER_H, WheelTimePicker, type TimeVal } from '@/components/ui/WheelTimePicker';
 import { usePalette } from '@/lib/log-theme';
 import { useNotifications } from '@/hooks/use-notifications';
@@ -110,82 +111,77 @@ export function WaterReminderModal({ visible, onClose }: Props) {
     }
   };
 
-  // ── Colours ────────────────────────────────────────────────────────────────
+  const C = sheetColors(P.isDark);
 
-  const cardBg     = P.isDark ? '#0E1219' : P.card;
-  const chipActive = acc;
-  const chipInactive = P.isDark ? '#252530' : '#F0EFEC';
-  const borderOn   = acc + '45';
-  const borderOff  = P.isDark ? 'rgba(255,255,255,0.07)' : P.cardEdge;
+  const pickerTitle =
+    pickerTarget === 'start' ? 'From'
+      : pickerTarget === 'end' ? 'To'
+        : pickerTarget !== null ? `Reminder ${(pickerTarget as number) + 1}` : '';
+
+  const inlinePicker = pickerTarget !== null && (
+    <SheetGroup style={s.pickerBlock}>
+      <View style={s.pickerHeader}>
+        <Text style={[s.pickerTitle, { color: C.label }]}>{pickerTitle}</Text>
+        <Text style={[s.pickerValue, { color: acc }]}>{fmt(pickerVal)}</Text>
+      </View>
+      <View style={[s.pickerWrap, { height: PICKER_H }]}>
+        <WheelTimePicker
+          value={pickerVal}
+          onChange={setPickerVal}
+          accentColor={acc}
+          isDark={P.isDark}
+        />
+      </View>
+      <SheetButton label="Done" variant="secondary" onPress={commitPicker} />
+    </SheetGroup>
+  );
 
   return (
-    <AppModal visible={visible} onClose={onClose} sheetHeight="full">
+    <AppModal visible={visible} onClose={onClose} title="Water reminders" sheetHeight="auto">
       <ScrollView
-        style={{ flex: 1 }}
+        style={s.scroll}
         contentContainerStyle={s.root}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-
-        {/* ── Header ──────────────────────────────────────────────────────── */}
-        <View style={s.header}>
-          <View style={[s.headerIcon, { backgroundColor: acc + '18' }]}>
-            <Ionicons name="alarm-outline" size={20} color={acc} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[s.title, { color: P.text }]}>Water Reminders</Text>
-            <Text style={[s.subtitle, { color: P.textDim }]}>Stay hydrated throughout the day</Text>
-          </View>
-          <TouchableOpacity
-            onPress={onClose}
-            hitSlop={12}
-            style={[s.cancelBtn, { backgroundColor: P.isDark ? '#252530' : '#F0EFEC' }]}
-            activeOpacity={0.7}
-          >
-            <Text style={[s.cancelTxt, { color: P.textDim }]}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-
         {/* ── Enable toggle ───────────────────────────────────────────────── */}
-        <View style={[s.card, { backgroundColor: cardBg, borderColor: isOn ? borderOn : borderOff }]}>
-          <View style={s.cardRow}>
-            <View style={[s.cardIcon, { backgroundColor: isOn ? acc + '18' : (P.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)') }]}>
-              <Ionicons name="water-outline" size={18} color={isOn ? acc : P.textDim} />
+        <SheetGroup>
+          <View style={s.row}>
+            <View style={[s.tile, { backgroundColor: acc }]}>
+              <Ionicons name="water" size={17} color="#FFFFFF" />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[s.cardTitle, { color: P.text }]}>Daily hydration reminders</Text>
-              <Text style={[s.cardSub, { color: P.textDim }]}>
-                {isOn ? `${previewTimes.length} reminder${previewTimes.length !== 1 ? 's' : ''} scheduled` : 'Tap to enable'}
+            <View style={s.rowCopy}>
+              <Text style={[s.rowTitle, { color: C.label }]}>Remind me to drink</Text>
+              <Text style={[s.rowSub, { color: C.secondary }]}>
+                {isOn
+                  ? `${previewTimes.length} reminder${previewTimes.length !== 1 ? 's' : ''} a day`
+                  : 'Off'}
               </Text>
             </View>
             <Switch
               value={isOn}
               onValueChange={handleToggle}
-              trackColor={{ false: P.isDark ? '#48484F' : '#E5E5EA', true: acc + '80' }}
-              thumbColor={isOn ? acc : P.isDark ? '#3A3A44' : '#C8C8CF'}
-              ios_backgroundColor={P.isDark ? '#48484F' : '#E5E5EA'}
+              trackColor={{ false: C.hair, true: '#34C759' }}
+              accessibilityLabel="Water reminders"
             />
           </View>
-        </View>
+        </SheetGroup>
 
         {/* ── Mode selector ───────────────────────────────────────────────── */}
-        <View style={[s.modeSeg, { backgroundColor: P.isDark ? '#141519' : '#ECEAE6' }]}>
+        <View style={[s.modeSeg, { backgroundColor: C.track }]} accessibilityRole="tablist">
           {(['interval', 'times'] as const).map(mode => {
             const active = config.mode === mode;
             return (
               <TouchableOpacity
                 key={mode}
-                style={[s.modePill, active && { backgroundColor: P.isDark ? '#1C1D23' : '#FFF' }]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[s.modePill, active && [s.modePillActive, { backgroundColor: C.raised }]]}
                 onPress={() => { setConfig(c => ({ ...c, mode })); setPickerTarget(null); }}
                 activeOpacity={0.75}
               >
-                <Ionicons
-                  name={mode === 'interval' ? 'timer-outline' : 'list-outline'}
-                  size={13}
-                  color={active ? acc : P.textDim}
-                />
-                <Text style={[s.modePillText, { color: active ? P.text : P.textDim }]}>
-                  {mode === 'interval' ? 'Interval' : 'Set times'}
+                <Text style={[s.modePillText, { color: C.label, fontWeight: active ? '600' : '500' }]}>
+                  {mode === 'interval' ? 'Every few hours' : 'Set times'}
                 </Text>
               </TouchableOpacity>
             );
@@ -194,243 +190,174 @@ export function WaterReminderModal({ visible, onClose }: Props) {
 
         {/* ── Interval mode ───────────────────────────────────────────────── */}
         {config.mode === 'interval' && (
-          <View style={s.section}>
-            <Text style={[s.sectionLabel, { color: P.textFaint }]}>FREQUENCY</Text>
+          <View>
+            <SheetLabel>Remind me every</SheetLabel>
             <View style={s.chips}>
               {INTERVALS.map(({ label, value }) => {
                 const active = config.intervalHours === value;
                 return (
                   <TouchableOpacity
                     key={value}
-                    style={[s.chip, { backgroundColor: active ? chipActive : chipInactive }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[s.chip, { backgroundColor: active ? C.btn : C.track }]}
                     onPress={() => setConfig(c => ({ ...c, intervalHours: value }))}
                     activeOpacity={0.75}
                   >
-                    <Text style={[s.chipText, { color: active ? '#FFF' : P.textDim }]}>{label}</Text>
+                    <Text style={[s.chipText, { color: active ? C.btnText : C.label }]}>{label}</Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            <Text style={[s.sectionLabel, { color: P.textFaint, marginTop: 16 }]}>ACTIVE WINDOW</Text>
-            <View style={s.windowRow}>
-              {(['start', 'end'] as const).map(key => {
+            <SheetLabel style={s.labelGap}>Between</SheetLabel>
+            <SheetGroup>
+              {(['start', 'end'] as const).map((key, i) => {
                 const val = key === 'start' ? config.windowStart : config.windowEnd;
                 const isActive = pickerTarget === key;
                 return (
-                  <TouchableOpacity
-                    key={key}
-                    style={[s.timeRow, { backgroundColor: cardBg, borderColor: isActive ? acc : borderOff }]}
-                    onPress={() => openPicker(key, val)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[s.timeRowLabel, { color: P.textDim }]}>
-                      {key === 'start' ? 'From' : 'To'}
-                    </Text>
-                    <Text style={[s.timeRowVal, { color: isActive ? acc : P.text }]}>{fmt(val)}</Text>
-                    <Ionicons name="chevron-down" size={14} color={isActive ? acc : P.textFaint} />
-                  </TouchableOpacity>
+                  <View key={key}>
+                    {i > 0 && <SheetDivider />}
+                    <TouchableOpacity
+                      style={s.row}
+                      onPress={() => openPicker(key, val)}
+                      activeOpacity={0.6}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[s.rowTitle, s.rowCopy, { color: C.label }]}>
+                        {key === 'start' ? 'From' : 'To'}
+                      </Text>
+                      <Text style={[s.rowValue, { color: isActive ? acc : C.secondary }]}>{fmt(val)}</Text>
+                      <Ionicons name="chevron-forward" size={16} color={C.tertiary} />
+                    </TouchableOpacity>
+                  </View>
                 );
               })}
-            </View>
+            </SheetGroup>
+            {(pickerTarget === 'start' || pickerTarget === 'end') && <View style={s.pickerGap}>{inlinePicker}</View>}
 
-            {/* Preview */}
             {previewTimes.length > 0 && (
-              <View style={[s.preview, { backgroundColor: acc + '10', borderColor: acc + '25' }]}>
-                <Ionicons name="notifications-outline" size={12} color={acc} />
-                <Text style={[s.previewText, { color: acc }]}>
-                  {previewTimes.length} reminder{previewTimes.length !== 1 ? 's' : ''}:{' '}
-                  {previewTimes.map(fmt).join(', ')}
-                </Text>
-              </View>
+              <Text style={[s.previewText, { color: C.secondary }]}>
+                {previewTimes.map(fmt).join(' · ')}
+              </Text>
             )}
           </View>
         )}
 
         {/* ── Times mode ──────────────────────────────────────────────────── */}
         {config.mode === 'times' && (
-          <View style={s.section}>
-            <Text style={[s.sectionLabel, { color: P.textFaint }]}>REMINDER TIMES</Text>
-            <View style={s.timesList}>
+          <View>
+            <SheetLabel>Reminder times</SheetLabel>
+            <SheetGroup>
               {config.times.map((t, i) => {
                 const isActive = pickerTarget === i;
                 return (
-                  <View key={i} style={[s.timeChip, { backgroundColor: cardBg, borderColor: isActive ? acc : borderOff }]}>
-                    <TouchableOpacity
-                      style={{ flex: 1 }}
-                      onPress={() => openPicker(i, t)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[s.timeChipText, { color: isActive ? acc : P.text }]}>{fmt(t)}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      hitSlop={8}
-                      onPress={() => {
-                        if (pickerTarget === i) setPickerTarget(null);
-                        setConfig(c => ({ ...c, times: c.times.filter((_, j) => j !== i) }));
-                      }}
-                    >
-                      <Ionicons name="close-circle" size={18} color={P.textFaint} />
-                    </TouchableOpacity>
+                  <View key={i}>
+                    {i > 0 && <SheetDivider />}
+                    <View style={s.row}>
+                      <TouchableOpacity
+                        style={s.rowCopy}
+                        onPress={() => openPicker(i, t)}
+                        activeOpacity={0.6}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit reminder at ${fmt(t)}`}
+                      >
+                        <Text style={[s.rowTitle, { color: isActive ? acc : C.label }]}>{fmt(t)}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        hitSlop={12}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove reminder at ${fmt(t)}`}
+                        onPress={() => {
+                          if (pickerTarget === i) setPickerTarget(null);
+                          setConfig(c => ({ ...c, times: c.times.filter((_, j) => j !== i) }));
+                        }}
+                      >
+                        <Ionicons name="remove-circle" size={22} color={C.danger} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 );
               })}
 
               {config.times.length < 8 && (
-                <TouchableOpacity
-                  style={[s.addBtn, { borderColor: acc + '40', backgroundColor: acc + '0C' }]}
-                  onPress={() => {
-                    const newTime: TimeVal = { hour: 9, minute: 0, period: 'AM' };
-                    const newIndex = config.times.length;
-                    setConfig(c => ({ ...c, times: [...c.times, newTime] }));
-                    setPickerTarget(newIndex);
-                    setPickerVal(newTime);
-                  }}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="add" size={16} color={acc} />
-                  <Text style={[s.addBtnText, { color: acc }]}>Add time</Text>
-                </TouchableOpacity>
+                <>
+                  {config.times.length > 0 && <SheetDivider />}
+                  <TouchableOpacity
+                    style={s.row}
+                    onPress={() => {
+                      const newTime: TimeVal = { hour: 9, minute: 0, period: 'AM' };
+                      const newIndex = config.times.length;
+                      setConfig(c => ({ ...c, times: [...c.times, newTime] }));
+                      setPickerTarget(newIndex);
+                      setPickerVal(newTime);
+                    }}
+                    activeOpacity={0.6}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="add-circle" size={22} color="#34C759" />
+                    <Text style={[s.rowTitle, { color: C.label }]}>Add time</Text>
+                  </TouchableOpacity>
+                </>
               )}
-            </View>
+            </SheetGroup>
+            {typeof pickerTarget === 'number' && <View style={s.pickerGap}>{inlinePicker}</View>}
           </View>
         )}
-
-        {/* ── Inline picker ───────────────────────────────────────────────── */}
-        {pickerTarget !== null && (
-          <View style={s.pickerBlock}>
-            <View style={s.pickerLabelRow}>
-              <Text style={[s.pickerLabelText, { color: P.textFaint }]}>
-                {pickerTarget === 'start' ? 'FROM' : pickerTarget === 'end' ? 'TO' : `REMINDER ${(pickerTarget as number) + 1}`}
-              </Text>
-              <View style={[s.timePill, { backgroundColor: acc + '15', borderColor: acc + '30' }]}>
-                <Text style={[s.timePillText, { color: acc }]}>{fmt(pickerVal)}</Text>
-              </View>
-            </View>
-            <View style={[s.pickerWrap, { height: PICKER_H }]}>
-              <WheelTimePicker
-                value={pickerVal}
-                onChange={setPickerVal}
-                accentColor={acc}
-                isDark={P.isDark}
-              />
-            </View>
-            <TouchableOpacity
-              style={[s.confirmBtn, { backgroundColor: acc + '18', borderColor: acc + '30' }]}
-              onPress={commitPicker}
-              activeOpacity={0.8}
-            >
-              <Text style={[s.confirmBtnText, { color: acc }]}>Confirm</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* ── Save ────────────────────────────────────────────────────────── */}
-        <TouchableOpacity
-          style={[s.saveBtn, { backgroundColor: isOn ? acc : P.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' }]}
-          onPress={handleSave}
-          activeOpacity={0.85}
-        >
-          <Text style={[s.saveTxt, { color: isOn ? '#fff' : P.textDim }]}>
-            {isOn ? 'Save Reminders' : 'Enable & Save'}
-          </Text>
-        </TouchableOpacity>
 
         {/* ── Profile link ────────────────────────────────────────────────── */}
         <TouchableOpacity
           style={s.linkRow}
           onPress={() => { onClose(); router.push('/(tabs)/profile/notifications'); }}
-          activeOpacity={0.7}
+          activeOpacity={0.6}
+          accessibilityRole="link"
         >
-          <Ionicons name="notifications-outline" size={13} color={P.textFaint} />
-          <Text style={[s.linkText, { color: P.textFaint }]}>Manage all reminders in Notifications</Text>
-          <Ionicons name="chevron-forward" size={11} color={P.textFaint} />
+          <Text style={[s.linkText, { color: C.secondary }]}>Manage all reminders in Notifications</Text>
+          <Ionicons name="chevron-forward" size={14} color={C.secondary} />
         </TouchableOpacity>
-
       </ScrollView>
+
+      <View style={s.footer}>
+        <SheetButton label={isOn ? 'Save reminders' : 'Enable and save'} onPress={handleSave} />
+      </View>
     </AppModal>
   );
 }
 
 const s = StyleSheet.create({
-  root: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 32, gap: 14 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  root: { paddingHorizontal: 20, paddingBottom: 8, gap: 20 },
 
-  header:     { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headerIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  title:      { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle:   { fontSize: 13, fontWeight: '500', marginTop: 2 },
-  cancelBtn:  { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20 },
-  cancelTxt:  { fontSize: 14, fontWeight: '600' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8 },
+  tile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  rowCopy: { flex: 1 },
+  rowTitle: { fontSize: 17, letterSpacing: -0.4 },
+  rowSub: { fontSize: 13, marginTop: 1 },
+  rowValue: { fontSize: 17, letterSpacing: -0.4 },
 
-  card:    { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth },
-  cardRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
-  cardIcon:  { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  cardTitle: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
-  cardSub:   { fontSize: 12, marginTop: 2 },
-
-  modeSeg: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
-  modePill: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingVertical: 11, borderRadius: 10,
+  modeSeg: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  modePill: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 36, borderRadius: 9 },
+  modePillActive: {
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1,
   },
-  modePillText: { fontSize: 14, fontWeight: '600' },
+  modePillText: { fontSize: 15 },
 
-  section:      { gap: 10 },
-  sectionLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.4 },
+  labelGap: { marginTop: 20 },
+  chips: { flexDirection: 'row', gap: 8 },
+  chip: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  chipText: { fontSize: 15, fontWeight: '600' },
 
-  chips:    { flexDirection: 'row', gap: 8 },
-  chip:     { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
-  chipText: { fontSize: 14, fontWeight: '700' },
+  previewText: { fontSize: 13, lineHeight: 18, marginTop: 8, paddingHorizontal: 4 },
 
-  windowRow: { flexDirection: 'row', gap: 10 },
-  timeRow: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14, paddingVertical: 13,
-  },
-  timeRowLabel: { fontSize: 12, fontWeight: '600' },
-  timeRowVal:   { flex: 1, fontSize: 15, fontWeight: '700', textAlign: 'right' },
+  pickerGap: { marginTop: 12 },
+  pickerBlock: { padding: 16, gap: 8 },
+  pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pickerTitle: { fontSize: 17, fontWeight: '600', letterSpacing: -0.4 },
+  pickerValue: { fontSize: 17, fontWeight: '600', letterSpacing: -0.4 },
+  pickerWrap: { width: '100%', alignItems: 'center', justifyContent: 'center' },
 
-  preview: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 6,
-    borderRadius: 12, borderWidth: 1, padding: 12,
-  },
-  previewText: { flex: 1, fontSize: 12, fontWeight: '500', lineHeight: 17 },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 4, justifyContent: 'center', minHeight: 44 },
+  linkText: { fontSize: 15 },
 
-  timesList: { gap: 8 },
-  timeChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    borderRadius: 14, borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16, paddingVertical: 13,
-  },
-  timeChipText: { fontSize: 15, fontWeight: '700' },
-
-  addBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    borderRadius: 14, borderWidth: 1, borderStyle: 'dashed',
-    paddingVertical: 13,
-  },
-  addBtnText: { fontSize: 14, fontWeight: '700' },
-
-  pickerBlock:    { gap: 10 },
-  pickerLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pickerLabelText:{ fontSize: 11, fontWeight: '800', letterSpacing: 1.4 },
-  timePill: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 10, paddingVertical: 4,
-    borderRadius: 8, borderWidth: 1,
-  },
-  timePillText: { fontSize: 13, fontWeight: '700' },
-  pickerWrap:   { width: '100%', alignItems: 'center', justifyContent: 'center' },
-  confirmBtn: {
-    borderRadius: 12, borderWidth: 1,
-    paddingVertical: 11, alignItems: 'center',
-  },
-  confirmBtnText: { fontSize: 14, fontWeight: '700' },
-
-  saveBtn: { borderRadius: 16, paddingVertical: 17, alignItems: 'center' },
-  saveTxt: { fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
-
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 7, justifyContent: 'center', paddingVertical: 4 },
-  linkText: { fontSize: 12, fontWeight: '500' },
+  footer: { paddingHorizontal: 20, paddingTop: 8 },
 });

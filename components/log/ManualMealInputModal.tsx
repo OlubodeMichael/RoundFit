@@ -1,10 +1,15 @@
 import { AppModal } from "@/components/ui/AppModal";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { usePalette } from "@/lib/log-theme";
 import { guessMealLabel } from "@/components/log/MealLabelPicker";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
 import {
+    ActivityIndicator,
     Alert,
+    Animated,
+    Easing,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -44,10 +49,17 @@ export type ManualMealInitialValues = {
 type ManualMealInputModalProps = {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (value: ManualMealInput) => void;
+  onSubmit: (value: ManualMealInput) => void | Promise<void>;
   presetLabel?: MealLabel;
   initialValues?: ManualMealInitialValues;
 };
+
+/** Same surfaces and text colours as the weigh-in sheet (WeighInSheet.tsx). */
+function sheetColors(isDark: boolean) {
+  return isDark
+    ? { track: "#2C2C2E", label: "#FFFFFF", secondary: "rgba(235,235,245,0.6)", btn: "#FFFFFF", btnText: "#000000" }
+    : { track: "#F2F2F7", label: "#000000", secondary: "rgba(60,60,67,0.6)", btn: "#000000", btnText: "#FFFFFF" };
+}
 
 const LABELS: { id: MealLabel; title: string }[] = [
   { id: "breakfast",    title: "Breakfast"    },
@@ -81,6 +93,7 @@ export function ManualMealInputModal({
   initialValues,
 }: ManualMealInputModalProps) {
   const P = usePalette();
+  const C = sheetColors(P.isDark);
 
   const [name,     setName]     = useState("");
   const [label,    setLabel]    = useState<MealLabel>(presetLabel ?? guessMealLabel());
@@ -91,8 +104,22 @@ export function ManualMealInputModal({
 
   const isEditing = !!initialValues;
 
+  // Save button: spinner while saving, then morphs to orange "Saved" before
+  // closing (same beat as the weigh-in sheet and the daily check-in).
+  const [phase, setPhase] = useState<"idle" | "saving" | "saved">("idle");
+  const savedAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(savedAnim, {
+      toValue: phase === "saved" ? 1 : 0,
+      duration: phase === "saved" ? 280 : 0,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [phase, savedAnim]);
+
   useEffect(() => {
     if (!visible) return;
+    setPhase("idle");
     if (initialValues) {
       setName(initialValues.name ?? "");
       setLabel(presetLabel ?? guessMealLabel());
@@ -110,7 +137,8 @@ export function ManualMealInputModal({
     }
   }, [visible, presetLabel, initialValues]);
 
-  const submit = () => {
+  const submit = async () => {
+    if (phase !== "idle") return;
     const cleanName = name.trim();
     const cals = Number(calories);
     if (!cleanName) {
@@ -121,14 +149,24 @@ export function ManualMealInputModal({
       Alert.alert("Calories required", "Please enter a valid calorie value.");
       return;
     }
-    onSubmit({
-      name: cleanName,
-      label: presetLabel ?? label,
-      calories: Math.round(cals),
-      protein: parseOptionalNumber(protein),
-      carbs:   parseOptionalNumber(carbs),
-      fat:     parseOptionalNumber(fat),
-    });
+    setPhase("saving");
+    try {
+      await onSubmit({
+        name: cleanName,
+        label: presetLabel ?? label,
+        calories: Math.round(cals),
+        protein: parseOptionalNumber(protein),
+        carbs:   parseOptionalNumber(carbs),
+        fat:     parseOptionalNumber(fat),
+      });
+    } catch {
+      // Callers show their own error toast; just let the user try again.
+      setPhase("idle");
+      return;
+    }
+    setPhase("saved");
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await new Promise((r) => setTimeout(r, 800));
     onClose();
   };
 
@@ -137,6 +175,7 @@ export function ManualMealInputModal({
       visible={visible}
       onClose={onClose}
       sheetHeight="full"
+      surface="solid"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -149,19 +188,21 @@ export function ManualMealInputModal({
         {/* ── Header ─────────────────────────────────────────── */}
         <View style={s.header}>
           <View style={{ flex: 1 }}>
-            <Text style={s.eyebrow}>
-              {isEditing ? 'EDIT ENTRY' : 'NEW ENTRY'}
+            <Text style={[s.eyebrow, { color: C.secondary }]}>
+              {isEditing ? 'Edit entry' : 'New entry'}
             </Text>
-            <Text style={[s.title, { color: P.text }]}>
+            <Text style={[s.title, { color: C.label }]}>
               {isEditing ? 'Edit meal' : 'Add manually'}
             </Text>
           </View>
           <Pressable
             onPress={onClose}
             hitSlop={10}
-            style={[s.closeBtn, { backgroundColor: P.sunken }]}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            style={[s.closeBtn, { backgroundColor: C.track }]}
           >
-            <Text style={[s.closeBtnText, { color: P.textDim }]}>✕</Text>
+            <Ionicons name="close" size={20} color={C.secondary} />
           </Pressable>
         </View>
 
@@ -178,20 +219,20 @@ export function ManualMealInputModal({
 
         {/* ── Meal name ───────────────────────────────────────── */}
         <View style={s.section}>
-          <Text style={[s.sectionLabel, { color: P.textFaint }]}>MEAL NAME</Text>
+          <Text style={[s.sectionLabel, { color: C.secondary }]}>Meal name</Text>
           <TextInput
             value={name}
             onChangeText={setName}
             placeholder="e.g. Chicken rice bowl"
-            placeholderTextColor={P.textFaint}
+            placeholderTextColor={C.secondary}
             autoCapitalize="sentences"
-            style={[s.textInput, { color: P.text, backgroundColor: P.sunken }]}
+            style={[s.textInput, { color: C.label, backgroundColor: C.track }]}
           />
         </View>
 
         {/* ── Meal type ───────────────────────────────────────── */}
         <View style={s.section}>
-          <Text style={[s.sectionLabel, { color: P.textFaint }]}>MEAL TYPE</Text>
+          <Text style={[s.sectionLabel, { color: C.secondary }]}>Meal type</Text>
           {presetLabel ? (
             <View style={[s.presetChip, { backgroundColor: 'rgba(249,115,22,0.12)', borderColor: O }]}>
               <Text style={[s.presetChipText, { color: O }]}>
@@ -211,10 +252,10 @@ export function ManualMealInputModal({
                       s.chip,
                       active
                         ? { backgroundColor: O, borderColor: O }
-                        : { backgroundColor: P.sunken, borderColor: P.sunken },
+                        : { backgroundColor: C.track, borderColor: C.track },
                     ]}
                   >
-                    <Text style={[s.chipText, { color: active ? '#fff' : P.text }]}>
+                    <Text style={[s.chipText, { color: active ? '#fff' : C.label }]}>
                       {opt.title}
                     </Text>
                   </TouchableOpacity>
@@ -226,44 +267,44 @@ export function ManualMealInputModal({
 
         {/* ── Calories ────────────────────────────────────────── */}
         <View style={s.section}>
-          <Text style={[s.sectionLabel, { color: P.textFaint }]}>CALORIES</Text>
-          <View style={[s.calsBox, { backgroundColor: P.sunken }]}>
+          <Text style={[s.sectionLabel, { color: C.secondary }]}>Calories</Text>
+          <View style={[s.calsBox, { backgroundColor: C.track }]}>
             <TextInput
               value={calories}
               onChangeText={(t) => setCalories(sanitizeNumericInput(t))}
               keyboardType="number-pad"
               placeholder="e.g. 430"
-              placeholderTextColor={P.textFaint}
-              style={[s.calsInput, { color: P.text }]}
+              placeholderTextColor={C.secondary}
+              style={[s.calsInput, { color: C.label }]}
             />
-            <Text style={[s.calsUnit, { color: P.textFaint }]}>kcal</Text>
+            <Text style={[s.calsUnit, { color: C.secondary }]}>kcal</Text>
           </View>
         </View>
 
         {/* ── Macros ──────────────────────────────────────────── */}
         <View style={s.section}>
           <View style={s.macrosHeader}>
-            <Text style={[s.sectionLabel, { color: P.textFaint }]}>MACROS · GRAMS</Text>
-            <Text style={[s.optionalText, { color: P.textFaint }]}>Optional</Text>
+            <Text style={[s.sectionLabel, { color: C.secondary }]}>Macros (grams)</Text>
+            <Text style={[s.optionalText, { color: C.secondary }]}>Optional</Text>
           </View>
           <View style={s.macroGrid}>
             <MacroCell
               dot={P.protein}
-              label="PROTEIN"
+              label="Protein"
               value={protein}
               onChange={setProtein}
               P={P}
             />
             <MacroCell
               dot={P.carbs}
-              label="CARBS"
+              label="Carbs"
               value={carbs}
               onChange={setCarbs}
               P={P}
             />
             <MacroCell
               dot={P.fat}
-              label="FAT"
+              label="Fat"
               value={fat}
               onChange={setFat}
               P={P}
@@ -273,23 +314,39 @@ export function ManualMealInputModal({
       </ScrollView>
 
       {/* ── Footer ─────────────────────────────────────────────── */}
-      <View style={[s.footer, { borderTopColor: P.hair }]}>
-        <TouchableOpacity
-          style={[s.cancelBtn, { borderColor: P.cardEdge }]}
-          onPress={onClose}
-          activeOpacity={0.8}
+      <View style={s.footer}>
+        <Pressable
+          onPress={() => void submit()}
+          disabled={phase !== "idle"}
+          accessibilityRole="button"
+          accessibilityLabel={phase === "saved" ? "Saved" : isEditing ? "Save changes" : "Add meal"}
+          accessibilityState={{ busy: phase === "saving" }}
         >
-          <Text style={[s.cancelText, { color: P.text }]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={s.submitBtn}
-          onPress={submit}
-          activeOpacity={0.85}
-        >
-          <Text style={s.submitText}>
-            {isEditing ? 'Save changes' : 'Add meal  →'}
-          </Text>
-        </TouchableOpacity>
+          {({ pressed }) => (
+            <Animated.View
+              style={[
+                s.submitBtn,
+                {
+                  backgroundColor: savedAnim.interpolate({ inputRange: [0, 1], outputRange: [C.btn, O] }),
+                  transform: [{ scale: pressed && phase === "idle" ? 0.98 : 1 }],
+                },
+              ]}
+            >
+              {phase === "saved" ? (
+                <View style={s.savedRow}>
+                  <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+                  <Text style={[s.submitText, { color: "#FFFFFF" }]}>Saved</Text>
+                </View>
+              ) : phase === "saving" ? (
+                <ActivityIndicator color={C.btnText} size="small" />
+              ) : (
+                <Text style={[s.submitText, { color: C.btnText }]}>
+                  {isEditing ? 'Save changes' : 'Add meal'}
+                </Text>
+              )}
+            </Animated.View>
+          )}
+        </Pressable>
       </View>
     </AppModal>
   );
@@ -306,11 +363,12 @@ function MacroCell({
   onChange: (v: string) => void;
   P: ReturnType<typeof usePalette>;
 }) {
+  const C = sheetColors(P.isDark);
   return (
-    <View style={[s.macroCell, { backgroundColor: P.sunken }]}>
+    <View style={[s.macroCell, { backgroundColor: C.track }]}>
       <View style={s.macroCellHeader}>
         <View style={[s.macroDot, { backgroundColor: dot }]} />
-        <Text style={[s.macroCellLabel, { color: P.textFaint }]}>{label}</Text>
+        <Text style={[s.macroCellLabel, { color: C.secondary }]}>{label}</Text>
       </View>
       <View style={s.macroCellRow}>
         <TextInput
@@ -318,10 +376,10 @@ function MacroCell({
           onChangeText={(t) => onChange(sanitizeNumericInput(t))}
           keyboardType="decimal-pad"
           placeholder="0"
-          placeholderTextColor={P.textFaint}
-          style={[s.macroCellInput, { color: P.text }]}
+          placeholderTextColor={C.secondary}
+          style={[s.macroCellInput, { color: C.label }]}
         />
-        <Text style={[s.macroCellUnit, { color: P.textFaint }]}>g</Text>
+        <Text style={[s.macroCellUnit, { color: C.secondary }]}>g</Text>
       </View>
     </View>
   );
@@ -348,19 +406,17 @@ const s = StyleSheet.create({
     alignItems:     'flex-start',
     paddingTop:     4,
   },
+  // System font throughout, same scale as the weigh-in sheet.
   eyebrow: {
-    fontSize:      11,
-    fontWeight:    '800',
-    letterSpacing: 1.4,
-    color:         O,
-    marginBottom:  4,
+    fontSize:      15,
+    fontWeight:    '500',
+    marginBottom:  2,
   },
   title: {
-    fontFamily:    'Syne_700Bold',
-    fontSize:      28,
-    fontWeight:    '800',
-    letterSpacing: -0.8,
-    lineHeight:    32,
+    fontSize:      32,
+    fontWeight:    '600',
+    letterSpacing: -1,
+    lineHeight:    37,
   },
   closeBtn: {
     width:           36,
@@ -370,27 +426,22 @@ const s = StyleSheet.create({
     justifyContent:  'center',
     marginTop:       4,
   },
-  closeBtnText: {
-    fontSize:   13,
-    fontWeight: '700',
-  },
 
   // Sections
   section: {
     gap: 10,
   },
   sectionLabel: {
-    fontSize:      11,
-    fontWeight:    '800',
-    letterSpacing: 1.2,
+    fontSize:   15,
+    fontWeight: '500',
   },
 
   // Text input (meal name)
   textInput: {
-    height:            52,
-    borderRadius:      14,
+    height:            54,
+    borderRadius:      16,
     paddingHorizontal: 16,
-    fontSize:          15,
+    fontSize:          17,
     fontWeight:        '500',
   },
 
@@ -403,8 +454,8 @@ const s = StyleSheet.create({
     paddingVertical:   8,
   },
   presetChipText: {
-    fontSize:   13,
-    fontWeight: '800',
+    fontSize:   15,
+    fontWeight: '600',
   },
   chipWrap: {
     flexDirection: 'row',
@@ -414,34 +465,33 @@ const s = StyleSheet.create({
   chip: {
     borderRadius:      999,
     paddingHorizontal: 16,
-    paddingVertical:   9,
+    paddingVertical:   10,
   },
   chipText: {
-    fontSize:      13,
-    fontWeight:    '700',
-    letterSpacing: -0.1,
+    fontSize:   15,
+    fontWeight: '500',
   },
 
   // Calories
   calsBox: {
     flexDirection:     'row',
     alignItems:        'center',
-    borderRadius:      14,
+    borderRadius:      16,
     paddingHorizontal: 16,
     paddingVertical:   10,
     gap:               8,
   },
   calsInput: {
     flex:          1,
-    fontSize:      34,
-    fontWeight:    '800',
+    fontSize:      36,
+    fontWeight:    '600',
     letterSpacing: -1.2,
+    fontVariant:   ['tabular-nums'],
     padding:       0,
   },
   calsUnit: {
-    fontSize:   14,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontSize:   17,
+    fontWeight: '500',
   },
 
   // Macros
@@ -451,8 +501,8 @@ const s = StyleSheet.create({
     alignItems:     'center',
   },
   optionalText: {
-    fontSize:   12,
-    fontWeight: '500',
+    fontSize:   13,
+    fontWeight: '400',
   },
   macroGrid: {
     flexDirection: 'row',
@@ -460,7 +510,7 @@ const s = StyleSheet.create({
   },
   macroCell: {
     flex:          1,
-    borderRadius:  14,
+    borderRadius:  16,
     padding:       12,
     gap:           6,
   },
@@ -475,9 +525,8 @@ const s = StyleSheet.create({
     borderRadius: 3.5,
   },
   macroCellLabel: {
-    fontSize:      9,
-    fontWeight:    '800',
-    letterSpacing: 1.1,
+    fontSize:   13,
+    fontWeight: '500',
   },
   macroCellRow: {
     flexDirection: 'row',
@@ -487,48 +536,36 @@ const s = StyleSheet.create({
   macroCellInput: {
     flex:          1,
     fontSize:      26,
-    fontWeight:    '800',
+    fontWeight:    '600',
     letterSpacing: -0.8,
+    fontVariant:   ['tabular-nums'],
     padding:       0,
   },
   macroCellUnit: {
-    fontSize:   13,
-    fontWeight: '700',
+    fontSize:   15,
+    fontWeight: '500',
   },
 
-  // Footer
+  // Footer: one black pill, like the weigh-in sheet's Save button.
   footer: {
-    flexDirection:     'row',
-    gap:               10,
     paddingHorizontal: 20,
     paddingTop:        12,
-    paddingBottom:     8,
-    borderTopWidth:    StyleSheet.hairlineWidth,
-  },
-  cancelBtn: {
-    flex:            1,
-    height:          52,
-    borderRadius:    14,
-    borderWidth:     StyleSheet.hairlineWidth,
-    alignItems:      'center',
-    justifyContent:  'center',
-  },
-  cancelText: {
-    fontSize:   15,
-    fontWeight: '700',
+    paddingBottom:     12,
   },
   submitBtn: {
-    flex:            2,
-    height:          52,
-    borderRadius:    14,
-    alignItems:      'center',
-    justifyContent:  'center',
-    backgroundColor: O,
+    height:         56,
+    borderRadius:   28,
+    alignItems:     'center',
+    justifyContent: 'center',
+  },
+  savedRow: {
+    flexDirection: 'row',
+    alignItems:    'center',
+    gap:           6,
   },
   submitText: {
-    color:      '#FFFFFF',
-    fontSize:   15,
-    fontWeight: '800',
+    fontSize:      17,
+    fontWeight:    '700',
     letterSpacing: -0.2,
   },
 });

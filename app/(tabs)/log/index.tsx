@@ -10,8 +10,9 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LogTodayCategoryCard } from '@/components/log/LogTodayCategoryCard';
-import { LogTodaySummary } from '@/components/log/LogTodaySummary';
+import { LogRingsCard } from '@/components/log/today/LogRingsCard';
+import { LogTile } from '@/components/log/today/LogTile';
+import { getCardAccent } from '@/components/ui/gradient-card-theme';
 import { isCycleTrackingEnabled, useCycle } from '@/context/cycle-context';
 import { useFood } from '@/hooks/use-food';
 import { usePendingWorkoutImports } from '@/hooks/use-pending-workout-imports';
@@ -27,6 +28,9 @@ import { buildCycleLogCardCopy } from '@/utils/cycle-log-card-copy';
 import { formatSleepDuration } from '@/utils/sleep-quality';
 import { CYCLE_ENABLED } from '@/constants/features';
 
+const FOOD = '#F97316';
+const SLEEP_GOAL_H = 8;
+
 function capital(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -34,6 +38,14 @@ function capital(s: string): string {
 export default function DailyLogScreen() {
   const P = usePalette();
   const router = useRouter();
+  const secondary = P.isDark ? 'rgba(235,235,245,0.6)' : 'rgba(60,60,67,0.6)';
+  const C = {
+    water: getCardAccent('water', P.isDark).iconBg,
+    sleep: getCardAccent('insight', P.isDark).iconBg,
+    workout: getCardAccent('workouts', P.isDark).iconBg,
+    weight: getCardAccent('weight', P.isDark).iconBg,
+    cycle: getCardAccent('body', P.isDark).iconBg,
+  };
   const pad = useScreenPadding();
   const insets = useSafeAreaInsets();
   const toast = useToast();
@@ -98,39 +110,9 @@ export default function DailyLogScreen() {
     [],
   );
 
-  const summaryMetrics = useMemo(
-    () => [
-      {
-        icon: 'restaurant' as const,
-        label: 'Eaten',
-        value: totalCalories > 0 ? totalCalories.toLocaleString() : '0',
-        unit: 'kcal',
-        variant: 'meals' as const,
-      },
-      {
-        icon: 'barbell' as const,
-        label: 'Training',
-        value:
-          pendingWorkouts.todayDurationMinutes > 0
-            ? String(pendingWorkouts.todayDurationMinutes)
-            : '0',
-        unit: 'min',
-        variant: 'workouts' as const,
-      },
-      {
-        icon: 'water' as const,
-        label: 'Water',
-        value: totalMl > 0 ? totalMl.toLocaleString() : '0',
-        unit: 'ml',
-        variant: 'water' as const,
-      },
-    ],
-    [totalCalories, pendingWorkouts.todayDurationMinutes, totalMl],
-  );
-
   const sleepCaption =
     sleepHours === null
-      ? 'Not logged · tap to add'
+      ? 'Not logged yet'
       : [
           sleepQuality ? `${capital(sleepQuality)} quality` : null,
           sleepFromHK ? 'Apple Health' : 'Logged',
@@ -169,92 +151,112 @@ export default function DailyLogScreen() {
         />
 
         <View style={styles.section}>
-          <LogTodaySummary metrics={summaryMetrics} />
+          <LogRingsCard
+            rings={[
+              {
+                key: 'food',
+                label: 'Food',
+                value: `${totalCalories.toLocaleString()} kcal`,
+                progress: eatenPct,
+                color: FOOD,
+                onPress: () => router.push('/(tabs)/log/food'),
+              },
+              {
+                key: 'water',
+                label: 'Water',
+                value: `${(totalMl / 1000).toFixed(totalMl >= 10000 ? 0 : 1)} L`,
+                progress: totalMl / Math.max(goalMl, 1),
+                color: C.water,
+                onPress: () => router.push('/(tabs)/log/water'),
+              },
+              {
+                key: 'sleep',
+                label: 'Sleep',
+                value: sleepHours !== null ? formatSleepDuration(sleepHours) : 'Not logged',
+                progress: (sleepHours ?? 0) / SLEEP_GOAL_H,
+                color: C.sleep,
+                onPress: () => router.push('/(tabs)/log/sleep'),
+              },
+            ]}
+          />
         </View>
 
-        <Text style={[styles.sectionTitle, { color: P.textFaint }]}>Log</Text>
+        <Text style={[styles.sectionTitle, { color: secondary }]}>Log something</Text>
 
-        <View style={styles.list}>
-          <LogTodayCategoryCard
-            variant="meals"
+        <View style={styles.grid}>
+          <LogTile
+            wide
             icon="restaurant"
             title="Food"
-            value={totalCalories > 0 ? totalCalories.toLocaleString() : '0'}
-            valueUnit="kcal"
+            color={FOOD}
+            value={totalCalories.toLocaleString()}
+            unit="kcal"
             caption={
               meals.length === 0
-                ? 'No meals yet · tap to add'
-                : `${meals.length} ${meals.length === 1 ? 'meal' : 'meals'} · ${Math.round(eatenPct * 100)}% of goal`
+                ? `No meals yet · ${mealGoal.toLocaleString()} kcal goal`
+                : `${meals.length} ${meals.length === 1 ? 'meal' : 'meals'} · ${Math.max(mealGoal - totalCalories, 0).toLocaleString()} kcal left`
             }
-            progress={totalCalories > 0 ? eatenPct : undefined}
+            progress={eatenPct}
             onPress={() => router.push('/(tabs)/log/food')}
           />
 
-          <LogTodayCategoryCard
-            variant="workouts"
-            icon="barbell-outline"
-            title="Workout"
-            value={
-              pendingWorkouts.todaySessionCount > 0
-                ? String(pendingWorkouts.todayDurationMinutes)
-                : '0'
-            }
-            valueUnit="min"
-            caption={
-              pendingWorkouts.todaySessionCount === 0
-                ? 'No sessions yet · tap to add'
-                : `${pendingWorkouts.todaySessionCount} ${
-                    pendingWorkouts.todaySessionCount === 1 ? 'session' : 'sessions'
-                  } · ${Math.round(pendingWorkouts.todayCaloriesBurned).toLocaleString()} kcal`
-            }
-            onPress={() => router.push('/(tabs)/log/workout')}
-          />
+          <View style={styles.row}>
+            <LogTile
+              icon="barbell"
+              title="Workout"
+              color={C.workout}
+              value={String(pendingWorkouts.todayDurationMinutes)}
+              unit="min"
+              caption={
+                pendingWorkouts.todaySessionCount === 0
+                  ? 'No sessions yet'
+                  : `${Math.round(pendingWorkouts.todayCaloriesBurned).toLocaleString()} kcal burned`
+              }
+              onPress={() => router.push('/(tabs)/log/workout')}
+            />
+            <LogTile
+              icon="moon"
+              title="Sleep"
+              color={C.sleep}
+              value={sleepHours !== null ? formatSleepDuration(sleepHours) : '—'}
+              caption={sleepCaption}
+              onPress={() => router.push('/(tabs)/log/sleep')}
+            />
+          </View>
 
-          <LogTodayCategoryCard
-            variant="insight"
-            icon="moon"
-            title="Sleep"
-            value={sleepHours !== null ? formatSleepDuration(sleepHours) : '—'}
-            caption={sleepCaption}
-            onPress={() => router.push('/(tabs)/log/sleep')}
-          />
-
-          <LogTodayCategoryCard
-            variant="weight"
-            icon="body"
-            title="Weight"
-            value={latestWeight === null ? '—' : latestWeight.toFixed(1)}
-            valueUnit={latestWeight === null ? undefined : weightUnit}
-            caption={
-              latestWeight === null
-                ? 'Not logged · tap to add'
-                : 'Latest reading · tap to update'
-            }
-            onPress={() => router.push('/(tabs)/log/weight')}
-          />
-
-          <LogTodayCategoryCard
-            variant="water"
-            icon="water"
-            title="Water"
-            value={totalMl > 0 ? totalMl.toLocaleString() : '0'}
-            valueUnit="ml"
-            caption={
-              totalMl === 0
-                ? 'Not logged · tap to add'
-                : `${Math.round((totalMl / Math.max(goalMl, 1)) * 100)}% of daily goal`
-            }
-            progress={totalMl > 0 ? Math.min(totalMl / Math.max(goalMl, 1), 1) : undefined}
-            onPress={() => router.push('/(tabs)/log/water')}
-          />
+          <View style={styles.row}>
+            <LogTile
+              icon="body"
+              title="Weight"
+              color={C.weight}
+              value={latestWeight === null ? '—' : latestWeight.toFixed(1)}
+              unit={weightUnit}
+              caption={latestWeight === null ? 'Not logged yet' : 'Latest reading'}
+              onPress={() => router.push('/(tabs)/log/weight')}
+            />
+            <LogTile
+              icon="water"
+              title="Water"
+              color={C.water}
+              value={totalMl.toLocaleString()}
+              unit="ml"
+              caption={
+                totalMl === 0
+                  ? 'Not logged yet'
+                  : `${Math.round((totalMl / Math.max(goalMl, 1)) * 100)}% of goal`
+              }
+              onPress={() => router.push('/(tabs)/log/water')}
+            />
+          </View>
 
           {showCycleLog && (
-            <LogTodayCategoryCard
-              variant="body"
+            <LogTile
+              wide
               icon="flower-outline"
               title="Cycle"
+              color={C.cycle}
               value={cycleLogCard.value}
-              valueUnit={cycleLogCard.valueUnit}
+              unit={cycleLogCard.valueUnit}
               caption={cycleLogCard.caption}
               progress={cycleLogCard.progress}
               onPress={() => router.push('/(tabs)/log/cycle')}
@@ -269,20 +271,19 @@ export default function DailyLogScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   section: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     marginTop: 8,
-    marginBottom: 20,
+    marginBottom: 24,
   },
   sectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-    paddingHorizontal: 20,
+    fontSize: 15,
+    fontWeight: '500',
+    paddingHorizontal: 24,
     marginBottom: 10,
   },
-  list: {
-    paddingHorizontal: 20,
+  grid: {
+    paddingHorizontal: 16,
     gap: 10,
   },
+  row: { flexDirection: 'row', gap: 10 },
 });

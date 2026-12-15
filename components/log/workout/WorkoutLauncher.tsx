@@ -188,7 +188,7 @@ export function WorkoutLauncher({
         exercise,
         (exerciseSets[exercise] ?? []).map((set) => ({
           reps: parseInt(set.reps, 10),
-          weightKg: units.toKg(parseFloat(set.weight), units.weightUnit),
+          weightKg: units.toKg(parseFloat(set.weight), set.unit ?? units.weightUnit),
         })),
       ]),
     );

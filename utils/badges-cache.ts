@@ -13,7 +13,7 @@ import {
 export const BADGES_CACHE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
 /** Bump when local badge cache shape or server semantics change. */
-const BADGES_CACHE_SCHEMA = 'repeatable-v1';
+const BADGES_CACHE_SCHEMA = 'progress-v1';
 const BADGES_CACHE_MIGRATION_KEY = '@roundfit/badges_cache_migration';
 
 export interface BadgeAwardRef {
@@ -26,6 +26,8 @@ export interface BadgesEarnedState {
   earned: boolean;
   earned_at: string | null;
   times_earned: number;
+  /** Progress toward the next level; null when the server couldn't compute it. */
+  progress?: { current: number; target: number } | null;
 }
 
 export interface BadgesCachePayload {

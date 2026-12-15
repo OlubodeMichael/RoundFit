@@ -45,7 +45,7 @@ export interface AppModalProps {
    * - number 0–1 → fraction of screen height (default 0.55)
    * - 'full'     → nearly full-screen floating card
    */
-  sheetHeight?: number | 'full';
+  sheetHeight?: number | 'full' | 'auto';
   /**
    * `floating` — inset card with glass blur (default).
    * `full`     — taller floating card; inferred when sheetHeight is `"full"`.
@@ -57,18 +57,23 @@ export interface AppModalProps {
   dismissGestureArea?: 'handle' | 'sheet';
   /** Shifts the sheet when the software keyboard is visible. */
   keyboardAvoiding?: boolean;
+  /**
+   * `solid` (default, v1.1) is the opaque iOS sheet: white / #1C1C1E, tighter
+   * inset, 32 radius, large left-aligned title. `glass` blurs what's behind.
+   */
+  surface?: 'glass' | 'solid';
 }
 
 function resolveVariant(
   variant: AppModalVariant | undefined,
-  sheetHeight: number | 'full',
+  sheetHeight: number | 'full' | 'auto',
 ): AppModalVariant {
   if (variant) return variant;
   return sheetHeight === 'full' ? 'full' : 'floating';
 }
 
 function resolveHeight(
-  sheetHeight: number | 'full',
+  sheetHeight: number | 'full' | 'auto',
   variant: AppModalVariant,
   insets: { top: number; bottom: number },
 ): number {
@@ -82,8 +87,12 @@ function resolveHeight(
     return SCREEN_H - verticalGutter;
   }
 
-  const fractionHeight = SCREEN_H * sheetHeight;
   const maxHeight = SCREEN_H - verticalGutter - MODAL_GLASS.FLOATING_H_MARGIN * 2;
+  // 'auto' sizes to content; the resolved value is only its cap (and the
+  // off-screen distance the open/close slide travels).
+  if (sheetHeight === 'auto') return maxHeight;
+
+  const fractionHeight = SCREEN_H * sheetHeight;
   return Math.min(fractionHeight, maxHeight);
 }
 
@@ -97,12 +106,14 @@ export function AppModal({
   openAnimation = 'ease',
   dismissGestureArea = 'handle',
   keyboardAvoiding = false,
+  surface = 'solid',
 }: AppModalProps) {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
   const colors = modalGlassColors(isDark);
 
   const variant = resolveVariant(variantProp, sheetHeight);
+  const autoHeight = sheetHeight === 'auto';
   const resolvedH = useMemo(
     () => resolveHeight(sheetHeight, variant, insets),
     [sheetHeight, variant, insets.top, insets.bottom],
@@ -249,48 +260,93 @@ export function AppModal({
           style={[
             s.sheetOuter,
             {
-              height: resolvedH,
-              marginHorizontal: MODAL_GLASS.FLOATING_H_MARGIN,
-              marginBottom: insets.bottom + MODAL_GLASS.FLOATING_BOTTOM_GAP,
+              ...(autoHeight ? { maxHeight: resolvedH } : { height: resolvedH }),
+              marginHorizontal: surface === 'solid' ? 8 : MODAL_GLASS.FLOATING_H_MARGIN,
+              marginBottom:
+                surface === 'solid'
+                  ? Math.max(insets.bottom, 8)
+                  : insets.bottom + MODAL_GLASS.FLOATING_BOTTOM_GAP,
+              ...(surface === 'solid' ? { borderRadius: 32 } : null),
               transform: [{ translateY: Animated.add(slideY, dragY) }],
             },
           ]}
         >
-          <ModalGlassSurface isDark={isDark} style={s.glass}>
+          <SheetSurface solid={surface === 'solid'} isDark={isDark} auto={autoHeight}>
             <View {...pan.panHandlers} style={s.handleZone}>
               <View style={[s.handle, { backgroundColor: colors.mid }]} />
             </View>
 
             {title ? (
               <View style={s.header}>
-                <Text style={[s.headerTitle, { color: colors.hi }]}>{title}</Text>
+                <Text
+                  style={[
+                    surface === 'solid' ? s.headerTitleSolid : s.headerTitle,
+                    { color: surface === 'solid' ? (isDark ? '#FFFFFF' : '#000000') : colors.hi },
+                  ]}
+                  numberOfLines={1}
+                  accessibilityRole="header"
+                >
+                  {title}
+                </Text>
                 <Pressable
                   onPress={dismissModal}
                   hitSlop={12}
                   accessibilityRole="button"
                   accessibilityLabel="Close"
-                  style={[s.closeBtn, { backgroundColor: colors.lo }]}
+                  style={[
+                    s.closeBtn,
+                    { backgroundColor: surface === 'solid' ? (isDark ? '#2C2C2E' : '#F2F2F7') : colors.lo },
+                  ]}
                 >
-                  <Ionicons name="close" size={16} color={colors.mid} />
+                  <Ionicons
+                    name="close"
+                    size={surface === 'solid' ? 18 : 16}
+                    color={surface === 'solid' ? (isDark ? '#FFFFFF' : '#000000') : colors.mid}
+                  />
                 </Pressable>
               </View>
             ) : null}
 
             {keyboardAvoiding ? (
               <KeyboardAvoidingView
-                style={s.content}
+                style={autoHeight ? s.contentAuto : s.content}
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
               >
                 {modalBody}
               </KeyboardAvoidingView>
             ) : (
-              <View style={s.content}>{modalBody}</View>
+              <View style={autoHeight ? s.contentAuto : s.content}>{modalBody}</View>
             )}
-          </ModalGlassSurface>
+          </SheetSurface>
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+function SheetSurface({
+  solid,
+  isDark,
+  auto = false,
+  children,
+}: {
+  solid: boolean;
+  isDark: boolean;
+  auto?: boolean;
+  children: React.ReactNode;
+}) {
+  if (solid) {
+    return (
+      <View style={[auto ? s.glassAuto : s.glass, { backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF' }]}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <ModalGlassSurface isDark={isDark} style={s.glass}>
+      {children}
+    </ModalGlassSurface>
   );
 }
 
@@ -316,6 +372,9 @@ const s = StyleSheet.create({
 
   glass: {
     flex: 1,
+  },
+  glassAuto: {
+    flexShrink: 1,
   },
 
   handleZone: {
@@ -343,6 +402,12 @@ const s = StyleSheet.create({
     fontSize: 17,
     letterSpacing: 0.1,
   },
+  headerTitleSolid: {
+    flex: 1,
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+  },
   closeBtn: {
     width: 32,
     height: 32,
@@ -354,5 +419,9 @@ const s = StyleSheet.create({
   content: {
     flex: 1,
     paddingBottom: 4,
+  },
+  contentAuto: {
+    flexShrink: 1,
+    paddingBottom: 12,
   },
 });

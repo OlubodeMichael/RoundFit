@@ -29,6 +29,7 @@ function toUnlockBadge(
   award: BadgeAwardRef,
   earnedAt: string | null,
   timesEarned: number,
+  progress: UserBadge['progress'] = null,
 ): UserBadge | null {
   const def = badgeById(award.badge_id);
   if (!def) return null;
@@ -37,6 +38,7 @@ function toUnlockBadge(
     earned: true,
     earned_at: earnedAt ?? new Date().toISOString(),
     times_earned: Math.max(timesEarned, 1),
+    progress,
   };
 }
 
@@ -65,6 +67,7 @@ export function BadgeUnlockHost() {
         award,
         earned?.earned_at ?? null,
         earned?.times_earned ?? 1,
+        earned?.progress ?? null,
       );
       if (!badge) continue;
       seenRef.current.add(award.award_id);

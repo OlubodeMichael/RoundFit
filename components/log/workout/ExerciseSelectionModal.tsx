@@ -1,9 +1,12 @@
 import { useContext } from 'react';
+import { SheetButton, useSheetColors } from '@/components/ui/sheet-kit';
 import { AppModal, ModalScrollContext } from '@/components/ui/AppModal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ExerciseOptionGroup } from './ExerciseOptionGroup';
+import { CurvedItem, CurvedScroll } from '@/components/ui/CurvedScroll';
+import { getExerciseCategoryAppearance } from '@/constants/exercise-category-icons';
+import { ExerciseOptionRow } from './ExerciseOptionRow';
 import { ExercisePickerFilters } from './ExercisePickerFilters';
 import { MuscleGroupBanner } from './MuscleGroupBanner';
 import type { ExerciseSection, SelectedExercise } from './types';
@@ -50,20 +53,21 @@ export function ExerciseSelectionModal({
   onClearFilters,
 }: ExerciseSelectionModalProps) {
   const { onScroll } = useContext(ModalScrollContext);
+  const C = useSheetColors();
 
   return (
     <AppModal
       visible={visible}
       onClose={onClose}
-      title="Select Exercises"
+      title="Select exercises"
       sheetHeight="full"
       dismissGestureArea="sheet"
     >
       <View style={styles.root}>
         <View style={styles.body}>
-          <View style={[styles.summaryRow, { borderColor }]}>
-            <View style={[styles.summaryIcon, { backgroundColor: `${accentColor}22` }]}>
-              <Ionicons name="barbell-outline" size={16} color={accentColor} />
+          <View style={styles.summaryRow}>
+            <View style={[styles.summaryIcon, { backgroundColor: C.accent }]}>
+              <Ionicons name="barbell" size={18} color="#FFFFFF" />
             </View>
             <View style={styles.summaryCopy}>
               <Text style={[styles.summaryTitle, { color: textColor }]}>
@@ -97,53 +101,64 @@ export function ExerciseSelectionModal({
           />
 
           {selected.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.selectedRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              // A horizontal ScrollView stretches to fill free space in a flex column; pin it to its content.
+              style={styles.selectedScroll}
+              contentContainerStyle={styles.selectedRow}
+            >
               {selected.map((exercise) => (
                 <Pressable
                   key={`selected-${exercise.name}`}
                   onPress={() => onToggleExercise(exercise.name)}
                   style={({ pressed }) => [
                     styles.selectedPill,
-                    { backgroundColor: `${accentColor}22`, borderColor: accentColor },
+                    { backgroundColor: C.btn },
                     pressed && { opacity: 0.85 },
                   ]}
                 >
-                  <Text style={[styles.selectedText, { color: accentColor }]} numberOfLines={1}>
+                  <Text style={[styles.selectedText, { color: C.btnText }]} numberOfLines={1}>
                     {exercise.name}
                   </Text>
-                  <Ionicons name="close" size={12} color={accentColor} />
+                  <Ionicons name="close" size={14} color={C.btnText} />
                 </Pressable>
               ))}
             </ScrollView>
           )}
 
-          <ScrollView
+          <CurvedScroll
             style={styles.list}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={16}
-            onScroll={e => onScroll(e.nativeEvent.contentOffset.y)}
+            onScrollY={onScroll}
           >
             {visibleLibrary.length > 0 ? (
-              visibleLibrary.map((section) => (
-                <View key={section.category} style={styles.sectionWrap}>
+              visibleLibrary.flatMap((section) => [
+                <CurvedItem key={`h-${section.category}`} style={styles.sectionHead}>
                   <MuscleGroupBanner category={section.category} />
-                  <ExerciseOptionGroup
-                    category={section.category}
-                    exercises={section.exercises}
-                    selectedNames={selectedNames}
-                    mode="multi"
-                    onToggle={onToggleExercise}
-                    accentColor={accentColor}
-                    accentSoft={`${accentColor}22`}
-                    textColor={textColor}
-                    textFaintColor={textFaintColor}
-                    borderColor={borderColor}
-                    surfaceColor={surfaceColor}
-                  />
-                </View>
-              ))
+                </CurvedItem>,
+                ...section.exercises.map((name) => (
+                  <CurvedItem key={`e-${section.category}-${name}`} style={styles.item}>
+                    <ExerciseOptionRow
+                      card
+                      name={name}
+                      icon={getExerciseCategoryAppearance(section.category).icon}
+                      iconAccent={C.accent}
+                      selected={selectedNames.has(name)}
+                      mode="multi"
+                      onPress={() => onToggleExercise(name)}
+                      accentColor={C.accent}
+                      accentSoft={C.track}
+                      textColor={C.label}
+                      textFaintColor={C.secondary}
+                      borderColor={C.hair}
+                      surfaceColor={C.track}
+                    />
+                  </CurvedItem>
+                )),
+              ])
             ) : (
               <View style={styles.emptyState}>
                 <Ionicons name="search-outline" size={24} color={textFaintColor} />
@@ -153,25 +168,12 @@ export function ExerciseSelectionModal({
                 </Text>
               </View>
             )}
-          </ScrollView>
+          </CurvedScroll>
 
-          <View style={styles.bottomBar}>
-            <View style={[styles.bottomCount, { borderColor, backgroundColor: surfaceColor }]}>
-              <Text style={[styles.bottomCountText, { color: textDimColor }]}>
-                {selected.length} exercise{selected.length === 1 ? '' : 's'}
-              </Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.doneBtn,
-                { backgroundColor: accentColor },
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <Text style={styles.doneText}>Done ({selected.length})</Text>
-            </Pressable>
-          </View>
+          <SheetButton
+            label={selected.length > 0 ? `Add ${selected.length} exercise${selected.length === 1 ? '' : 's'}` : 'Done'}
+            onPress={onClose}
+          />
         </View>
       </View>
     </AppModal>
@@ -184,44 +186,31 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
-  summaryIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  summaryIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   summaryCopy: { flex: 1, gap: 2 },
-  summaryTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
-  summarySub: { fontSize: 13, fontWeight: '500' },
+  summaryTitle: { fontSize: 17, fontWeight: '600', letterSpacing: -0.4 },
+  summarySub: { fontSize: 15 },
   clearBtn: { paddingHorizontal: 4, paddingVertical: 6 },
-  clearBtnText: { fontSize: 13, fontWeight: '700' },
+  clearBtnText: { fontSize: 15, fontWeight: '600' },
+  selectedScroll: { flexGrow: 0, flexShrink: 0 },
   selectedRow: { gap: 8 },
   selectedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    height: 36,
     maxWidth: 220,
   },
-  selectedText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  selectedText: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   list: { flex: 1 },
   listContent: { paddingBottom: 16 },
-  sectionWrap: { marginTop: 4 },
+  sectionHead: { marginTop: 18 },
+  item: { marginBottom: 8 },
   emptyState: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
-  emptyText: { fontSize: 14, fontWeight: '700' },
-  emptySubText: { fontSize: 12, fontWeight: '500', textAlign: 'center' },
-  bottomBar: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  bottomCount: {
-    minHeight: 48,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bottomCountText: { fontSize: 12, fontWeight: '700' },
-  doneBtn: { flex: 1, borderRadius: 14, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  doneText: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  emptyText: { fontSize: 17, fontWeight: '600' },
+  emptySubText: { fontSize: 15, textAlign: 'center' },
 });

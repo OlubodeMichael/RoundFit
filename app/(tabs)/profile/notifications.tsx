@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppModal } from "@/components/ui/AppModal";
+import { SheetButton } from "@/components/ui/sheet-kit";
 import { PICKER_H, WheelTimePicker } from "@/components/ui/WheelTimePicker";
 import { useNotificationInbox } from "@/hooks/use-notification-inbox";
 import { useNotifications } from "@/hooks/use-notifications";
@@ -518,7 +519,7 @@ export default function NotificationsScreen() {
         visible={pickerTarget !== null}
         onClose={() => setPickerTarget(null)}
         title={pickerTitle}
-        sheetHeight={0.56}
+        sheetHeight="auto"
       >
         <View style={s.sheetBody}>
           <View style={s.wheelWrap}>
@@ -531,13 +532,7 @@ export default function NotificationsScreen() {
             />
           </View>
 
-          <TouchableOpacity
-            style={[s.confirmBtn, { backgroundColor: P.accent }]}
-            onPress={confirmTime}
-            activeOpacity={0.8}
-          >
-            <Text style={s.confirmText}>Set Reminder</Text>
-          </TouchableOpacity>
+          <SheetButton label="Set reminder" onPress={confirmTime} />
         </View>
       </AppModal>
     </>
@@ -834,8 +829,6 @@ const s = StyleSheet.create({
     alignItems:     "center",
     justifyContent: "center",
   },
-  confirmBtn:  { borderRadius: 14, paddingVertical: 16, alignItems: "center" },
-  confirmText: { color: "#FFF", fontSize: 15, fontWeight: "700", letterSpacing: 0.2 },
   inboxLink: {
     flexDirection:     "row",
     alignItems:        "center",

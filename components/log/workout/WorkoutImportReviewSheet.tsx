@@ -1,11 +1,11 @@
-import { ScrollView, StyleSheet, Text, View, Pressable, ActivityIndicator } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { AppModal } from '@/components/ui/AppModal';
+import { SheetButton, useSheetColors } from '@/components/ui/sheet-kit';
 import { WorkoutActivityGrid } from '@/components/log/workout/WorkoutActivityGrid';
 import { WORKOUT_CATALOG_ENTRIES, type WorkoutCatalogEntry } from '@/config/workout-catalog';
 import type { WorkoutImportReviewItem } from '@/services/workout-import';
-import { usePalette } from '@/lib/log-theme';
 
 export interface WorkoutImportReviewSheetProps {
   visible: boolean;
@@ -41,7 +41,7 @@ export function WorkoutImportReviewSheet({
   onCloseChangeType,
   onDismiss,
 }: WorkoutImportReviewSheetProps) {
-  const P = usePalette();
+  const C = useSheetColors();
 
   if (!item) return null;
 
@@ -71,150 +71,153 @@ export function WorkoutImportReviewSheet({
     );
   }
 
+  const sample = item.sample;
+  const start = sample?.startDate ? new Date(sample.startDate) : null;
+  const end = sample?.endDate ? new Date(sample.endDate) : null;
+  const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = start
+    ? start.toDateString() === new Date().toDateString()
+      ? 'Today'
+      : start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+    : null;
+  const when = start && end ? `${day} · ${clock(start)} to ${clock(end)}` : day;
+  const source = item.isFromWatch ? item.sourceName ?? 'Apple Watch' : item.sourceName ?? 'Apple Health';
+
+  const stats: { label: string; value: string; unit?: string }[] = [
+    {
+      label: 'Calories',
+      value: item.caloriesBurned != null ? `${Math.round(item.caloriesBurned)}` : '-',
+      unit: item.caloriesBurned != null ? 'kcal' : undefined,
+    },
+    {
+      label: 'Avg heart rate',
+      value: item.avgHeartRate != null ? `${item.avgHeartRate}` : '-',
+      unit: item.avgHeartRate != null ? 'bpm' : undefined,
+    },
+  ];
+  if (sample?.distance != null && sample.distance > 0) {
+    stats.push({
+      label: 'Distance',
+      value: sample.distance >= 10 ? sample.distance.toFixed(1) : sample.distance.toFixed(2),
+      unit: sample.distanceUnit ?? undefined,
+    });
+  }
+  if (sample?.maxHeartRate != null) {
+    stats.push({ label: 'Peak heart rate', value: `${sample.maxHeartRate}`, unit: 'bpm' });
+  }
+
   return (
-    <AppModal visible={visible} onClose={onDismiss} sheetHeight={0.52}>
+    <AppModal visible={visible} onClose={onDismiss} sheetHeight="auto" openAnimation="spring">
       <View style={styles.body}>
-        <View style={styles.headerRow}>
-          <View style={[styles.iconWrap, { backgroundColor: P.workoutSoft }]}>
-            <Ionicons name={displayEntry.icon} size={28} color={P.workout} />
-          </View>
-          <View style={styles.headerText}>
-            <Text style={[styles.title, { color: P.text }]}>{item.label}</Text>
-            {item.isFromWatch && (
+        <Text style={[styles.eyebrow, { color: C.secondary }]}>Found in Apple Health</Text>
+
+        {/* Workout card */}
+        <View style={[styles.card, { backgroundColor: C.track }]}>
+          <View style={styles.headerRow}>
+            <View style={[styles.iconWrap, { backgroundColor: C.accent }]}>
+              <Ionicons name={displayEntry.icon} size={24} color="#FFFFFF" />
+            </View>
+            <View style={styles.headerText}>
+              <Text style={[styles.title, { color: C.label }]} numberOfLines={1}>
+                {item.label}
+              </Text>
               <View style={styles.watchRow}>
-                <Ionicons name="watch-outline" size={14} color={P.textFaint} />
-                <Text style={[styles.watchLabel, { color: P.textFaint }]}>
-                  {item.sourceName ?? 'Apple Watch'}
+                <Ionicons name={item.isFromWatch ? 'watch' : 'heart'} size={13} color={C.accent} />
+                <Text style={[styles.watchLabel, { color: C.secondary }]} numberOfLines={1}>
+                  {when ? `${source} · ${when}` : source}
                 </Text>
               </View>
-            )}
+            </View>
+          </View>
+
+          <View>
+            <Text style={[styles.statLabel, { color: C.secondary }]}>Duration</Text>
+            <Text style={[styles.hero, { color: C.label }]}>
+              {formatDuration(item.durationMinutes)}
+            </Text>
+          </View>
+
+          <View style={[styles.grid, { borderTopColor: C.hair }]}>
+            {stats.map((st) => (
+              <View key={st.label} style={styles.cell}>
+                <Text style={[styles.statLabel, { color: C.secondary }]}>{st.label}</Text>
+                <Text style={[styles.statValue, { color: C.label }]}>
+                  {st.value}
+                  {st.unit ? <Text style={[styles.statSuffix, { color: C.secondary }]}> {st.unit}</Text> : null}
+                </Text>
+              </View>
+            ))}
           </View>
         </View>
 
-        <View style={[styles.statsRow, { backgroundColor: P.sunken, borderColor: P.cardEdge }]}>
-          <Stat label="Duration" value={formatDuration(item.durationMinutes)} P={P} />
-          <Stat
-            label="Calories"
-            value={item.caloriesBurned != null ? `${Math.round(item.caloriesBurned)} kcal` : '—'}
-            P={P}
-          />
-          <Stat
-            label="Avg HR"
-            value={item.avgHeartRate != null ? `${item.avgHeartRate} bpm` : '—'}
-            P={P}
-          />
-        </View>
-
-        <Text style={[styles.hint, { color: P.textFaint }]}>
-          Save this workout from your Watch, change the activity type, or discard it.
-        </Text>
+        {/* Activity type card */}
+        <Pressable
+          onPress={onChangeType}
+          disabled={isSaving}
+          accessibilityRole="button"
+          accessibilityLabel={`Activity type, ${displayEntry.label}. Change`}
+          style={({ pressed }) => [styles.typeRow, { backgroundColor: C.track, opacity: pressed ? 0.6 : 1 }]}
+        >
+          <View style={styles.typeCopy}>
+            <Text style={[styles.statLabel, { color: C.secondary }]}>Logged as</Text>
+            <Text style={[styles.typeValue, { color: C.label }]} numberOfLines={1}>
+              {displayEntry.label}
+            </Text>
+          </View>
+          <Text style={[styles.change, { color: C.accent }]}>Change</Text>
+        </Pressable>
 
         <View style={styles.actions}>
-          <Pressable
-            onPress={onSave}
-            disabled={isSaving}
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              { backgroundColor: P.workout },
-              (pressed || isSaving) && { opacity: 0.75 },
-            ]}
-          >
-            {isSaving ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.primaryBtnText}>Save workout</Text>
-            )}
-          </Pressable>
-
-          <Pressable
-            onPress={onChangeType}
-            disabled={isSaving}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              { borderColor: P.cardEdge, backgroundColor: P.card },
-              pressed && { opacity: 0.7 },
-            ]}
-          >
-            <Ionicons name="swap-horizontal-outline" size={18} color={P.text} />
-            <Text style={[styles.secondaryBtnText, { color: P.text }]}>Change type</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={onDiscard}
-            disabled={isSaving}
-            style={({ pressed }) => [styles.discardBtn, pressed && { opacity: 0.6 }]}
-          >
-            <Text style={[styles.discardText, { color: P.textFaint }]}>Discard</Text>
-          </Pressable>
+          <SheetButton label="Save workout" onPress={onSave} loading={isSaving} />
+          <SheetButton label="Discard" variant="destructive" onPress={onDiscard} disabled={isSaving} />
         </View>
       </View>
     </AppModal>
   );
 }
 
-function Stat({
-  label,
-  value,
-  P,
-}: {
-  label: string;
-  value: string;
-  P: ReturnType<typeof usePalette>;
-}) {
-  return (
-    <View style={styles.stat}>
-      <Text style={[styles.statLabel, { color: P.textFaint }]}>{label}</Text>
-      <Text style={[styles.statValue, { color: P.text }]}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 24 },
-  body: { flex: 1, paddingHorizontal: 24, gap: 20 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingTop: 4 },
-  iconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+  body: { paddingHorizontal: 20, gap: 12 },
+  eyebrow: { fontSize: 15, fontWeight: '500' },
+
+  card: { borderRadius: 24, padding: 16, gap: 16 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconWrap: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  headerText: { flex: 1, gap: 2 },
+  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.5 },
+  watchRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  watchLabel: { flexShrink: 1, fontSize: 14 },
+  hero: {
+    fontSize: 52,
+    fontWeight: '600',
+    letterSpacing: -1.8,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
-  headerText: { flex: 1, gap: 4 },
-  title: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
-  watchRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  watchLabel: { fontSize: 13, fontWeight: '600' },
-  statsRow: {
+  grid: {
     flexDirection: 'row',
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 16,
-    paddingHorizontal: 8,
+    flexWrap: 'wrap',
+    rowGap: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
   },
-  stat: { flex: 1, alignItems: 'center', gap: 4 },
-  statLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
-  statValue: { fontSize: 15, fontWeight: '800' },
-  hint: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
-  actions: { gap: 10, marginTop: 'auto', paddingBottom: 8 },
-  primaryBtn: {
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 52,
-  },
-  primaryBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  secondaryBtn: {
+  cell: { width: '50%', gap: 2 },
+  statLabel: { fontSize: 13, fontWeight: '500' },
+  statValue: { fontSize: 22, fontWeight: '600', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+  statSuffix: { fontSize: 14, fontWeight: '500', letterSpacing: 0 },
+
+  typeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 14,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 20,
   },
-  secondaryBtnText: { fontSize: 15, fontWeight: '700' },
-  discardBtn: { alignItems: 'center', paddingVertical: 10 },
-  discardText: { fontSize: 14, fontWeight: '600' },
+  typeCopy: { flex: 1, gap: 2 },
+  typeValue: { fontSize: 17, fontWeight: '600', letterSpacing: -0.4 },
+  change: { fontSize: 17, fontWeight: '600' },
+  actions: { gap: 2, marginTop: 4 },
 });
