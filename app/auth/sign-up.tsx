@@ -98,10 +98,6 @@ export default function SignUpScreen() {
     try {
       const success = await signUp(email.trim(), password, buildOnboardingProfile(params));
       if (!success) return;
-      posthog.identify(email.trim(), {
-        $set: { email: email.trim(), name: params.name ?? '', goal: params.goal ?? '' },
-        $set_once: { sign_up_date: new Date().toISOString() },
-      });
       posthog.capture('user_signed_up', {
         method: 'email',
         goal: params.goal ?? null,

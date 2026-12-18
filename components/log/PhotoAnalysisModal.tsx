@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { deleteLocalFile, stagePendingPhoto } from "@/utils/meal-photo-store";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -34,7 +35,8 @@ import {
 
 import { useFood } from "@/hooks/use-food";
 import type { PhotoPreview } from "@/context/food-context";
-import { ZeroCaloriesError } from "@/context/food-context";
+import { ProRequiredError, ZeroCaloriesError } from "@/context/food-context";
+import { router } from "expo-router";
 import {
   ManualMealInputModal,
   type MealLabel,
@@ -1070,6 +1072,12 @@ export function PhotoAnalysisModal({
   // Public URL of the uploaded photo, set in the background while the AI
   // analyses, so it's ready by the time the user taps "Add".
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  // The in-flight photo upload. Saving waits on it, otherwise a quick "Add to
+  // log" saves the meal before the photo URL exists and the photo is lost.
+  const uploadRef = useRef<Promise<string | null> | null>(null);
+  // On-device copy of the photo, kept after logging so it never re-downloads.
+  const localPhotoRef = useRef<string | null>(null);
+  const savedRef = useRef(false);
 
   const [editName, setEditName] = useState("");
   const [editMeal, setEditMeal] = useState<MealLabel>(guessMealLabel());
@@ -1097,6 +1105,11 @@ export function PhotoAnalysisModal({
       setSaved(false);
       setEditVisible(false);
       setUploadedImageUrl(null);
+      uploadRef.current = null;
+      // Closed without logging: drop the staged copy.
+      if (localPhotoRef.current && !savedRef.current) deleteLocalFile(localPhotoRef.current);
+      localPhotoRef.current = null;
+      savedRef.current = false;
       reveal.setValue(0);
       return;
     }
@@ -1116,18 +1129,28 @@ export function PhotoAnalysisModal({
 
     // Upload the photo in the background (resized + EXIF-stripped) so its URL is
     // ready when the user logs. Failure is non-fatal; the meal still logs.
-    (async () => {
+    uploadRef.current = (async () => {
       try {
         const resized = await manipulateAsync(
           imageUri,
           [{ resize: { width: 1080 } }],
           { compress: 0.7, format: SaveFormat.JPEG, base64: true },
         );
-        if (cancelled || !resized.base64) return;
-        const url = await uploadMealPhoto(resized.base64);
+        if (cancelled || !resized.base64) return null;
+        localPhotoRef.current = stagePendingPhoto(resized.uri);
+        // ~240px list thumbnail (a few KB) so rows never pull the full photo.
+        const thumb = await manipulateAsync(
+          resized.uri,
+          [{ resize: { width: 240 } }],
+          { compress: 0.6, format: SaveFormat.JPEG, base64: true },
+        ).catch(() => null);
+        if (cancelled) return null;
+        const url = await uploadMealPhoto(resized.base64, thumb?.base64 ?? undefined);
         if (!cancelled && url) setUploadedImageUrl(url);
+        return url;
       } catch {
         // ignore: logging proceeds without a photo
+        return null;
       }
     })();
 
@@ -1143,6 +1166,12 @@ export function PhotoAnalysisModal({
         setStatus("review");
       } catch (err) {
         if (cancelled) return;
+        if (err instanceof ProRequiredError) {
+          // Free uses are spent: this attempt meets the paywall.
+          onClose();
+          router.push({ pathname: "/paywall", params: { source: "food_photo" } } as never);
+          return;
+        }
         setStatus(err instanceof ZeroCaloriesError ? "retry" : "error");
       }
     })();
@@ -1170,6 +1199,15 @@ export function PhotoAnalysisModal({
       if (devPreview) {
         await new Promise((r) => setTimeout(r, 1200));
       } else {
+        // Wait for the photo upload if it is still running (capped, so a slow
+        // network never blocks logging; the meal saves without the photo then).
+        let imageUrl = uploadedImageUrl;
+        if (!imageUrl && uploadRef.current) {
+          imageUrl = await Promise.race([
+            uploadRef.current,
+            new Promise<null>((r) => setTimeout(() => r(null), 15000)),
+          ]);
+        }
         await addMeal(
           {
             name: editName.trim() || "Meal",
@@ -1179,8 +1217,10 @@ export function PhotoAnalysisModal({
             carbs: parseInt(editCarbs, 10) || undefined,
             fat: parseInt(editFat, 10) || undefined,
           },
-          uploadedImageUrl ?? undefined,
+          imageUrl ?? undefined,
+          localPhotoRef.current ?? undefined,
         );
+        savedRef.current = true;
       }
     } catch {
       toast.error("Failed to log", "Please try again.");
@@ -1595,6 +1635,7 @@ export function PhotoAnalysisModal({
             protein: protein || undefined,
             carbs: carbs || undefined,
             fat: fat || undefined,
+            imageUrl: imageUri,
           }}
         />
       </View>

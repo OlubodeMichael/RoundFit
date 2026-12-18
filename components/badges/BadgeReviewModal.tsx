@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { posthog } from '@/lib/posthog';
 import {
   Animated,
   Easing,
@@ -63,6 +64,15 @@ export function BadgeReviewModal({
   useEffect(() => {
     if (visible) {
       setMounted(true);
+      if (badge) {
+        posthog.capture('badge_viewed', {
+          badge_id: badge.id,
+          earned: badge.earned,
+          level: badge.times_earned,
+          celebration,
+          has_progress: badge.progress != null,
+        });
+      }
       badgeProgress.setValue(0);
 
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -310,6 +320,7 @@ export function BadgeReviewModal({
                     label="Share"
                     variant="secondary"
                     onPress={() => {
+                      posthog.capture('badge_shared', { badge_id: badge.id, level });
                       void Share.share({
                         message: `I earned the ${badge.name} badge on RoundFit${level > 1 ? ` (level ${level})` : ''}.`,
                       });

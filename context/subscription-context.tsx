@@ -45,6 +45,7 @@ import { hasActiveUserSession, useAuth } from "@/context/auth-context";
 import { useProPlans, type ProPlansError, type ProPlansStatus } from "@/hooks/use-pro-plans";
 import { connectStore, type ProPlan, type ProPlans } from "@/lib/storekit";
 import { apiFetch } from "@/utils/api";
+import { refreshFreeUses, resetFreeUses } from "@/utils/free-uses";
 import {
   daysUntil,
   entitlementFromTransactions,
@@ -275,6 +276,18 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     }
     void sync(entitlement);
   }, [signedIn, user?.id, entitlement, sync]);
+
+  // Free Pro uses (utils/free-uses): read for each signed-in account, re-read on
+  // foreground, forgotten on sign-out so the next account starts clean.
+  useEffect(() => {
+    resetFreeUses();
+    if (!signedIn) return;
+    void refreshFreeUses();
+    const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next === "active") void refreshFreeUses();
+    });
+    return () => sub.remove();
+  }, [signedIn, user?.id]);
 
   // Catch expiry, refunds and renewals that happened while backgrounded.
   useEffect(() => {

@@ -30,6 +30,11 @@ import {
   Trophy,
   UserPen,
   Watch,
+  Beef,
+  Droplets,
+  Utensils,
+  Footprints,
+  Medal,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -37,6 +42,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BadgeReviewModal } from '@/components/badges/BadgeReviewModal';
+import { DailyAchievementToast, type DailyAchievement } from '@/components/achievements/DailyAchievementToast';
 import { BurnActivityPicker } from '@/components/home/burn-activity-picker';
 import { DEFAULT_INSIGHT_FILTERS, InsightFilterMenu } from '@/components/insights/InsightFilterMenu';
 import { SleepTimePicker } from '@/components/log/SleepTimePicker';
@@ -182,6 +188,17 @@ const SAMPLE_BADGE: UserBadge = {
   progress: { current: 4, target: 6 },
 };
 
+const SAMPLE_ACHIEVEMENTS: Record<string, Omit<DailyAchievement, 'id'>> = {
+  calories: { kind: 'calories', title: 'Calories on target', detail: '1,980 of 2,000 kcal eaten', closedToday: 1, totalToday: 5 },
+  burn: { kind: 'burn', title: 'Burn goal closed', detail: '520 kcal burned today', closedToday: 2, totalToday: 5 },
+  workout: { kind: 'workout', title: 'Workout done', detail: 'Upper body, 51 min', closedToday: 3, totalToday: 5 },
+  sleep: { kind: 'sleep', title: 'Slept like a pro', detail: '7h 52m, above your 7h 30m goal', closedToday: 1, totalToday: 5 },
+  protein: { kind: 'protein', title: 'Protein goal hit', detail: '142 of 140 g today', closedToday: 2, totalToday: 5 },
+  water: { kind: 'water', title: 'Fully hydrated', detail: '2.5 L, right on target', closedToday: 3, totalToday: 5 },
+  steps: { kind: 'steps', title: '10,000 steps', detail: 'Step goal closed at 4:12 PM', closedToday: 4, totalToday: 5 },
+  all: { kind: 'all', title: 'Every goal closed', detail: 'A perfect day. Keep it rolling tomorrow.', closedToday: 5, totalToday: 5 },
+};
+
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 export default function DevSheetsScreen() {
@@ -198,6 +215,9 @@ export default function DevSheetsScreen() {
   const [category, setCategory] = useState('All');
   const [picked, setPicked] = useState<string[]>([]);
   const [showChangeType, setShowChangeType] = useState(false);
+  const [achievement, setAchievement] = useState<DailyAchievement | null>(null);
+  const toast = (key: keyof typeof SAMPLE_ACHIEVEMENTS) =>
+    setAchievement({ ...SAMPLE_ACHIEVEMENTS[key], id: `${key}-${Date.now()}` });
   const [insightFilters, setInsightFilters] = useState(DEFAULT_INSIGHT_FILTERS);
   const [inboxFilters, setInboxFilters] = useState(DEFAULT_NOTIFICATION_INBOX_FILTERS);
 
@@ -238,6 +258,24 @@ export default function DevSheetsScreen() {
           {row('burn', Flame, 'Burn activity picker', '#F97316', true)}
           <ProfileDivider P={P} />
           <ProfileRow P={P} icon={Bell} label="Coach and status popups (on Home)" iconBg="#8E8E93" onPress={() => router.push('/(tabs)')} />
+        </ProfileGroup>
+
+        <ProfileGroup P={P} title="Daily achievements">
+          <ProfileRow P={P} icon={Utensils} label="Calories goal toast" iconBg="#F97316" onPress={() => toast('calories')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Flame} label="Burn goal toast" iconBg="#F97316" onPress={() => toast('burn')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Dumbbell} label="Workout toast" iconBg="#F97316" onPress={() => toast('workout')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={BedDouble} label="Sleep goal toast" iconBg="#F97316" onPress={() => toast('sleep')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Beef} label="Protein goal toast" iconBg="#F97316" onPress={() => toast('protein')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Droplets} label="Water goal toast" iconBg="#F97316" onPress={() => toast('water')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Footprints} label="Steps goal toast" iconBg="#F97316" onPress={() => toast('steps')} />
+          <ProfileDivider P={P} />
+          <ProfileRow P={P} icon={Medal} label="All goals closed toast" iconBg="#F97316" onPress={() => toast('all')} />
         </ProfileGroup>
 
         <ProfileGroup P={P} title="Workouts">
@@ -381,6 +419,7 @@ export default function DevSheetsScreen() {
         primaryLabel="Show me"
         onPrimary={close}
       />
+      <DailyAchievementToast achievement={achievement} onHide={() => setAchievement(null)} />
     </View>
   );
 }

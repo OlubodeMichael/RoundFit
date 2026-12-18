@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { previewBoxToPhotoCrop } from '@/utils/camera-crop';
+import { MealPhoto } from '@/components/log/MealPhoto';
+import { localMealPhotoUri } from '@/utils/meal-photo-store';
 import {
   ScrollView,
   View,
@@ -20,7 +24,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
 import { useRouter } from 'expo-router';
-import { useFood, type BarcodePreview, type MealItem } from '@/hooks/use-food';
+import { ProRequiredError, useFood, type BarcodePreview, type MealItem } from '@/hooks/use-food';
 import { BarcodeScanPreview } from '@/components/log/BarcodeScanPreview';
 import { AppModal } from '@/components/ui/AppModal';
 import { ManualMealInputModal, type MealLabel, type ManualMealInput } from '@/components/log/ManualMealInputModal';
@@ -226,6 +230,9 @@ export default function FoodLogScreen() {
 
   // ── Camera / modal state (preserved from original) ────────────────────────
   const cameraRef    = useRef<CameraRefLike | null>(null);
+  // Card size and on-card position of the photo guide square, for cropping.
+  const cameraCardSize = useRef<{ width: number; height: number } | null>(null);
+  const guideRect      = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const scanLock     = useRef(false);
   const scanLineAnim = useRef(new Animated.Value(0)).current;
   const scanLoopRef  = useRef<Animated.CompositeAnimation | null>(null);
@@ -413,9 +420,15 @@ export default function FoodLogScreen() {
         setCameraMode(null);
         setFlash('off');
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
         setScanLookupLoading(false);
+        if (err instanceof ProRequiredError) {
+          // Free uses are spent: this attempt meets the paywall.
+          closeCamera();
+          router.push({ pathname: '/paywall', params: { source: 'food_scan' } } as never);
+          return;
+        }
         setScanLookupError('Could not look up this product.');
       });
 
@@ -423,15 +436,35 @@ export default function FoodLogScreen() {
   }, [scanned, cameraMode, previewBarcode]);
   const capturePhoto = async () => {
     try {
-      const photo = await cameraRef.current?.takePictureAsync({ quality: 0.8, skipProcessing: true, base64: true });
-      if (!photo?.uri || !photo?.base64) return;
-      const persistedUri = persistCameraPhoto(photo.uri);
+      const photo = await cameraRef.current?.takePictureAsync({ quality: 0.8, skipProcessing: true });
+      if (!photo?.uri) return;
+      const framed = await cropToGuide(photo.uri);
+      if (!framed.base64) return;
+      const persistedUri = persistCameraPhoto(framed.uri);
       prunePhotoCache();
       setCameraMode(null);
-      setPendingPhoto({ uri: persistedUri, base64: photo.base64 });
+      setPendingPhoto({ uri: persistedUri, base64: framed.base64 });
     } catch {
       toast.error('Capture failed', 'Could not take a photo.');
     }
+  };
+  /**
+   * Keep only what is inside the corner brackets. The preview "covers" the
+   * card, so the on-screen square maps onto the photo via the card size.
+   * Falls back to the full photo if the layout is not known yet.
+   */
+  const cropToGuide = async (uri: string) => {
+    // No-op pass bakes in EXIF orientation and reports the upright size.
+    const upright = await manipulateAsync(uri, [], { format: SaveFormat.JPEG });
+    const card = cameraCardSize.current;
+    const box = guideRect.current;
+    const crop = card && box
+      ? previewBoxToPhotoCrop({ width: upright.width, height: upright.height }, card, box)
+      : null;
+    const actions = crop
+      ? [{ crop }, { resize: { width: Math.min(crop.width, 1440) } }]
+      : [{ resize: { width: Math.min(upright.width, 1440) } }];
+    return manipulateAsync(upright.uri, actions, { compress: 0.85, format: SaveFormat.JPEG, base64: true });
   };
   const closeCamera = () => {
     stopScanLine();
@@ -474,7 +507,13 @@ export default function FoodLogScreen() {
       await logBarcode(pendingBarcode.code);
       setPendingBarcode(null);
       toast.success('Food logged', pendingBarcode.preview.name);
-    } catch {
+    } catch (err) {
+      if (err instanceof ProRequiredError) {
+        // Free uses are spent: this attempt meets the paywall.
+        setPendingBarcode(null);
+        router.push({ pathname: '/paywall', params: { source: 'food_scan' } } as never);
+        return;
+      }
       toast.error('Lookup failed', 'Could not add this product.');
     } finally {
       setBarcodeAdding(false);
@@ -623,6 +662,10 @@ export default function FoodLogScreen() {
           </Animated.View>
 
           <Animated.View
+            onLayout={(e) => {
+              const { width, height } = e.nativeEvent.layout;
+              cameraCardSize.current = { width, height };
+            }}
             style={[
               cameraStyles.card,
               {
@@ -670,7 +713,13 @@ export default function FoodLogScreen() {
 
             {cameraMode === 'photo' && (
               <View style={photoGuide.overlay} pointerEvents="none">
-                <View style={photoGuide.frame}>
+                <View
+                  style={photoGuide.frame}
+                  onLayout={(e) => {
+                    // The overlay fills the card, so this is card-relative.
+                    guideRect.current = e.nativeEvent.layout;
+                  }}
+                >
                   <View style={[photoGuide.corner, photoGuide.tl]} />
                   <View style={[photoGuide.corner, photoGuide.tr]} />
                   <View style={[photoGuide.corner, photoGuide.bl]} />
@@ -805,7 +854,8 @@ export default function FoodLogScreen() {
             protein:  editItem.protein,
             carbs:    editItem.carbs,
             fat:      editItem.fat,
-            imageUrl: editItem.imageUrl,
+            // Edit sheet shows the full photo; prefer this device's copy.
+            imageUrl: localMealPhotoUri(editItem.id) ?? editItem.imageUrl,
           }}
         />
       )}
@@ -981,13 +1031,7 @@ function MealRow({
         style={({ pressed }) => [styles.mealRow, { backgroundColor: pressed ? track : P.card }]}
       >
         {item.imageUrl ? (
-          <Image
-            source={item.imageUrl}
-            style={styles.mealThumb}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-            transition={150}
-          />
+          <MealPhoto mealId={item.id} imageUrl={item.imageUrl} style={styles.mealThumb} />
         ) : (
           <View style={[styles.mealThumb, styles.mealThumbEmpty, { backgroundColor: track }]}>
             <Ionicons name="restaurant-outline" size={18} color={secondary} />

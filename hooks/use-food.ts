@@ -1,4 +1,4 @@
-export { useFood, macrosForGrams, defaultPortion } from '@/context/food-context';
+export { useFood, macrosForGrams, defaultPortion, ProRequiredError } from '@/context/food-context';
 export type {
   MealItem,
   FoodContextValue,

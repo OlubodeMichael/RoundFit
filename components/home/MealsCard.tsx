@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { MealPhoto } from '@/components/log/MealPhoto';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -159,13 +160,7 @@ function MealLogRow({
       style={({ pressed }) => [s.row, onPress && pressed && { backgroundColor: c.track }]}
     >
       {meal.imageUrl ? (
-        <Image
-          source={meal.imageUrl}
-          style={s.thumb}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={150}
-        />
+        <MealPhoto mealId={meal.id} imageUrl={meal.imageUrl} style={s.thumb} />
       ) : (
         <View style={[s.thumb, s.thumbEmpty, { backgroundColor: c.track }]}>
           <Ionicons name="restaurant-outline" size={17} color={c.secondary} />

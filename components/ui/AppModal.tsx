@@ -62,6 +62,11 @@ export interface AppModalProps {
    * inset, 32 radius, large left-aligned title. `glass` blurs what's behind.
    */
   surface?: 'glass' | 'solid';
+  /**
+   * Docked to the bottom edge: full width, no gap under it, rounded top
+   * corners only, content padded above the home indicator.
+   */
+  docked?: boolean;
 }
 
 function resolveVariant(
@@ -107,6 +112,7 @@ export function AppModal({
   dismissGestureArea = 'handle',
   keyboardAvoiding = false,
   surface = 'solid',
+  docked = false,
 }: AppModalProps) {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
@@ -260,13 +266,26 @@ export function AppModal({
           style={[
             s.sheetOuter,
             {
-              ...(autoHeight ? { maxHeight: resolvedH } : { height: resolvedH }),
-              marginHorizontal: surface === 'solid' ? 8 : MODAL_GLASS.FLOATING_H_MARGIN,
-              marginBottom:
-                surface === 'solid'
-                  ? Math.max(insets.bottom, 8)
-                  : insets.bottom + MODAL_GLASS.FLOATING_BOTTOM_GAP,
-              ...(surface === 'solid' ? { borderRadius: 32 } : null),
+              ...(autoHeight
+                ? { maxHeight: resolvedH + (docked ? insets.bottom : 0) }
+                : { height: resolvedH + (docked ? insets.bottom : 0) }),
+              ...(docked
+                ? {
+                    marginHorizontal: 0,
+                    marginBottom: 0,
+                    borderTopLeftRadius: 32,
+                    borderTopRightRadius: 32,
+                    borderBottomLeftRadius: 0,
+                    borderBottomRightRadius: 0,
+                  }
+                : {
+                    marginHorizontal: surface === 'solid' ? 8 : MODAL_GLASS.FLOATING_H_MARGIN,
+                    marginBottom:
+                      surface === 'solid'
+                        ? Math.max(insets.bottom, 8)
+                        : insets.bottom + MODAL_GLASS.FLOATING_BOTTOM_GAP,
+                    ...(surface === 'solid' ? { borderRadius: 32 } : null),
+                  }),
               transform: [{ translateY: Animated.add(slideY, dragY) }],
             },
           ]}
@@ -318,6 +337,7 @@ export function AppModal({
             ) : (
               <View style={autoHeight ? s.contentAuto : s.content}>{modalBody}</View>
             )}
+            {docked ? <View style={{ height: insets.bottom }} /> : null}
           </SheetSurface>
         </Animated.View>
       </View>

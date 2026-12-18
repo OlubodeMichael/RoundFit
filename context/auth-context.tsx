@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { posthog } from "@/lib/posthog";
 import { consumePromotedTargets } from "@/utils/pending-targets";
 import type { DeleteAccountInput } from "@/types/account-deletion";
 import {
@@ -542,6 +543,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+
+  // Identify in PostHog by the Supabase auth user id (not email) whenever a user
+  // is present, so email, Apple, Google and restored sessions are all linked.
+  const identifiedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user) {
+      identifiedId.current = null;
+      return;
+    }
+    void supabase.auth.getSession().then(({ data }) => {
+      const authUser = data.session?.user;
+      if (!authUser || identifiedId.current === authUser.id) return;
+      identifiedId.current = authUser.id;
+      posthog.identify(authUser.id, {
+        $set: { email: authUser.email ?? null, provider: authUser.app_metadata?.provider ?? null },
+        $set_once: { sign_up_date: authUser.created_at },
+      });
+    });
+  }, [user]);
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<AuthError | null>(null);

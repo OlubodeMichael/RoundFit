@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { posthog } from '@/lib/posthog';
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -207,6 +208,7 @@ export function ExerciseSetsEditorModal({
   const setUnit = (next: SetWeightUnit) => {
     if (next === activeUnit) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    posthog.capture('set_unit_changed', { exercise, unit: next });
     onChange(sets.map((s) => ({
       ...s,
       weight: convertWeight(s.weight, s.unit ?? weightUnit, next),
@@ -217,6 +219,7 @@ export function ExerciseSetsEditorModal({
   const addSet = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     LayoutAnimation.configureNext(CHIP_LAYOUT);
+    posthog.capture('set_added', { exercise, set_count: sets.length + 1 });
     const last = sets[sets.length - 1];
     // Copy the previous set: most sets repeat the same reps and load.
     const draft: ExerciseSetDraft = {
@@ -234,6 +237,7 @@ export function ExerciseSetsEditorModal({
     if (!selected || sets.length === 1) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     LayoutAnimation.configureNext(CHIP_LAYOUT);
+    posthog.capture('set_removed', { exercise, set_count: sets.length - 1 });
     const remaining = sets.filter((s) => s.id !== selected.id);
     onChange(remaining);
     setSelectedId(remaining[Math.max(0, selectedIndex - 1)]?.id ?? null);

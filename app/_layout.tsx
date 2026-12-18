@@ -34,7 +34,8 @@ import { useEffect, useRef, useState } from "react";
 import { Image, StyleSheet, useColorScheme, View } from "react-native";
 
 import { configureForegroundBehaviour, setupNotificationChannel } from "@/utils/notifications";
-import { PostHogProvider } from "posthog-react-native";
+import { PostHogErrorBoundary, PostHogProvider } from "posthog-react-native";
+import { CrashFallback } from "@/components/ui/CrashFallback";
 import { posthog } from "@/lib/posthog";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
@@ -340,6 +341,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <PostHogProvider client={posthog} autocapture={{ captureScreens: false, captureTouches: true }}>
+        <PostHogErrorBoundary fallback={CrashFallback}>
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>
@@ -386,6 +388,7 @@ export default function RootLayout() {
             </AuthProvider>
           </ToastProvider>
         </ThemeProvider>
+        </PostHogErrorBoundary>
         </PostHogProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

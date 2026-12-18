@@ -176,7 +176,6 @@ export default function LoginScreen() {
                 try {
                   const success = await signIn(email.trim(), password);
                   if (success) {
-                    posthog.identify(email.trim(), { $set: { email: email.trim() } });
                     posthog.capture('user_signed_in');
                   }
                 } catch (err) {

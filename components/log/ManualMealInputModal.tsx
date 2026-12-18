@@ -103,6 +103,7 @@ export function ManualMealInputModal({
   const [fat,      setFat]      = useState("");
 
   const isEditing = !!initialValues;
+  const photoUri = initialValues?.imageUrl;
 
   // Save button: spinner while saving, then morphs to orange "Saved" before
   // closing (same beat as the weigh-in sheet and the daily check-in).
@@ -137,8 +138,26 @@ export function ManualMealInputModal({
     }
   }, [visible, presetLabel, initialValues]);
 
+  // Editing: Save stays disabled until a field actually differs from the
+  // logged meal (compared as numbers, so "42" vs "42.0" is not a change).
+  const num = (v: string) => {
+    const t = v.trim();
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : t;
+  };
+  const hasChanges =
+    !isEditing ||
+    name.trim() !== (initialValues?.name ?? "").trim() ||
+    label !== (presetLabel ?? guessMealLabel()) ||
+    num(calories) !== (initialValues?.calories ?? null) ||
+    num(protein) !== (initialValues?.protein ?? null) ||
+    num(carbs) !== (initialValues?.carbs ?? null) ||
+    num(fat) !== (initialValues?.fat ?? null);
+  const canSave = phase !== "idle" || hasChanges;
+
   const submit = async () => {
-    if (phase !== "idle") return;
+    if (phase !== "idle" || !hasChanges) return;
     const cleanName = name.trim();
     const cals = Number(calories);
     if (!cleanName) {
@@ -174,11 +193,13 @@ export function ManualMealInputModal({
     <AppModal
       visible={visible}
       onClose={onClose}
-      sheetHeight="full"
+      // Sized to its content (photo square + fields), never full screen.
+      sheetHeight="auto"
       surface="solid"
+      docked
     >
       <ScrollView
-        style={{ flex: 1 }}
+        style={{ flexGrow: 0, flexShrink: 1 }}
         contentContainerStyle={s.scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -207,9 +228,10 @@ export function ManualMealInputModal({
         </View>
 
         {/* ── Meal photo (when editing a logged meal that has one) ── */}
-        {initialValues?.imageUrl ? (
+        {photoUri ? (
+          // Compact square at the top, centred on the plate.
           <Image
-            source={initialValues.imageUrl}
+            source={photoUri}
             style={s.heroImage}
             contentFit="cover"
             cachePolicy="memory-disk"
@@ -317,10 +339,10 @@ export function ManualMealInputModal({
       <View style={s.footer}>
         <Pressable
           onPress={() => void submit()}
-          disabled={phase !== "idle"}
+          disabled={phase !== "idle" || !hasChanges}
           accessibilityRole="button"
           accessibilityLabel={phase === "saved" ? "Saved" : isEditing ? "Save changes" : "Add meal"}
-          accessibilityState={{ busy: phase === "saving" }}
+          accessibilityState={{ busy: phase === "saving", disabled: !hasChanges }}
         >
           {({ pressed }) => (
             <Animated.View
@@ -329,6 +351,7 @@ export function ManualMealInputModal({
                 {
                   backgroundColor: savedAnim.interpolate({ inputRange: [0, 1], outputRange: [C.btn, O] }),
                   transform: [{ scale: pressed && phase === "idle" ? 0.98 : 1 }],
+                  opacity: canSave ? 1 : 0.35,
                 },
               ]}
             >
@@ -395,9 +418,10 @@ const s = StyleSheet.create({
   },
 
   heroImage: {
-    width:        '100%',
-    height:       180,
-    borderRadius: 16,
+    width:        168,
+    height:       168,
+    borderRadius: 24,
+    alignSelf:    'center',
   },
 
   // Header

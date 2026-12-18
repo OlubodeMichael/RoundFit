@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { posthog } from '@/lib/posthog';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
@@ -146,6 +147,13 @@ export function WorkoutSessionRecapSheet({ visible, data, onDone }: WorkoutSessi
   const effortAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!visible || !data) return;
+    posthog.capture('workout_recap_viewed', {
+      is_strength: data.isStrength,
+      strain: data.strainScore ?? null,
+      duration_mins: Math.round(data.durationMs / 60_000),
+      has_heart_rate: data.avgHeartRate != null,
+      set_count: data.sets?.length ?? 0,
+    });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     effortAnim.setValue(0);
     const id = effortAnim.addListener(({ value }) => setEffort(value));

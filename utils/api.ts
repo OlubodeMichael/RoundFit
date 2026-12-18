@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { trackApiFailure } from "@/lib/posthog";
 import * as SecureStore from "expo-secure-store";
 
 const extra = Constants.expoConfig?.extra ?? {};
@@ -260,6 +261,20 @@ async function getOrCreateRefresh(): Promise<RefreshOutcome> {
 
 // ── Shared fetch ───────────────────────────────────────────────────────────
 
+// A Pro route answered 403 `upgrade_required`: the caller has no subscription and
+// no free uses left. `utils/free-uses` listens so locked surfaces update at once.
+const upgradeRequiredListeners = new Set<() => void>();
+
+export function onUpgradeRequired(listener: () => void): () => void {
+  upgradeRequiredListeners.add(listener);
+  return () => upgradeRequiredListeners.delete(listener);
+}
+
+function noteUpgradeRequired(status: number, body: Record<string, unknown>) {
+  if (status !== 403 || body?.upgrade_required !== true) return;
+  upgradeRequiredListeners.forEach((l) => l());
+}
+
 type ApiFetchOptions = RequestInit & {
   includeAuthToken?: boolean;
 };
@@ -289,6 +304,8 @@ export async function apiFetch(
 
     if (res.status !== 401) {
       const body = await res.json().catch(() => ({}));
+      if (!res.ok) trackApiFailure(path, requestOptions.method, { status: res.status, body });
+      noteUpgradeRequired(res.status, body);
       return { ok: res.ok, status: res.status, body };
     }
 
@@ -321,10 +338,15 @@ export async function apiFetch(
         retryController.signal,
       );
       const retryBody = await retryRes.json().catch(() => ({}));
+      if (!retryRes.ok) trackApiFailure(path, requestOptions.method, { status: retryRes.status, body: retryBody });
+      noteUpgradeRequired(retryRes.status, retryBody);
       return { ok: retryRes.ok, status: retryRes.status, body: retryBody };
     } finally {
       clearTimeout(retryTimer);
     }
+  } catch (error) {
+    trackApiFailure(path, requestOptions.method, { error });
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -354,7 +376,11 @@ export async function publicApiFetch(
       signal: controller.signal,
     });
     const body = await res.json().catch(() => ({}));
+    if (!res.ok) trackApiFailure(path, options.method, { status: res.status, body });
     return { ok: res.ok, status: res.status, body };
+  } catch (error) {
+    trackApiFailure(path, options.method, { error });
+    throw error;
   } finally {
     clearTimeout(timer);
   }

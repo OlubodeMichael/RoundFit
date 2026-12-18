@@ -10,6 +10,8 @@ jest.mock('expo-secure-store', () => {
   };
 });
 
+jest.mock('@/lib/posthog', () => ({ trackApiFailure: jest.fn() }));
+
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { extra: { apiUrl: 'http://test/api', apiKey: 'test-key' } } },

@@ -13,6 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import {
   useFood,
+  ProRequiredError,
   defaultPortion,
   macrosForGrams,
   type Food,
@@ -125,7 +126,12 @@ export default function FoodDetailScreen() {
       await logFoodById(food, grams, meal);
       toast.success('Food logged', food.name);
       router.back();
-    } catch {
+    } catch (err) {
+      if (err instanceof ProRequiredError) {
+        // Free uses are spent: this attempt meets the paywall.
+        router.push({ pathname: '/paywall', params: { source: 'food_search' } } as never);
+        return;
+      }
       toast.error('Could not log', 'Please try again.');
     } finally {
       setSaving(false);

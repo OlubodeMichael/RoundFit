@@ -6,10 +6,12 @@ import { hasActiveUserSession, useAuth } from '@/context/auth-context';
 import type { ManualMealInput } from '@/components/log/ManualMealInputModal';
 import { getLocalDateString } from '@/utils/date';
 import { apiFetch } from '@/utils/api';
+import { refreshFreeUses } from '@/utils/free-uses';
 import { notifyTodayDataChanged } from '@/utils/today-sync';
 import { applyTodayOptimistic } from '@/utils/today-optimistic';
 import { applyTodayReconcile, type TodayReconcileBundle } from '@/utils/today-reconcile';
 import { getCachedAnalysis, cacheAnalysis } from '@/utils/photo-cache';
+import { adoptPendingPhoto, deleteLocalMealPhoto, pruneLocalMealPhotos } from '@/utils/meal-photo-store';
 import { shouldRefetchOnForeground } from '@/utils/foreground-refetch';
 import {
   buildResourceKey,
@@ -143,11 +145,12 @@ export interface FoodContextValue {
   isLoading: boolean;
 
   /** Logs a meal from manual entry — hits POST /food/log. Pass `imageUrl` to
-   *  attach an already-uploaded food photo (see `uploadMealPhoto`). */
-  addMeal: (entry: ManualMealInput, imageUrl?: string) => Promise<void>;
+   *  attach an already-uploaded food photo (see `uploadMealPhoto`), and
+   *  `localPhotoUri` (a staged on-device copy) to keep the photo on this device. */
+  addMeal: (entry: ManualMealInput, imageUrl?: string, localPhotoUri?: string) => Promise<void>;
 
-  /** Uploads a base64 food photo and returns its public URL (no DB write). */
-  uploadMealPhoto: (base64Image: string) => Promise<string | null>;
+  /** Uploads a base64 food photo (plus optional small thumbnail) and returns its public URL (no DB write). */
+  uploadMealPhoto: (base64Image: string, base64Thumb?: string) => Promise<string | null>;
 
   /** Analyzes a base64 photo via AI — returns nutrition preview WITHOUT saving. */
   previewPhoto: (base64Image: string) => Promise<PhotoPreview | null>;
@@ -309,6 +312,18 @@ export class ZeroCaloriesError extends Error {
   constructor() { super('zero_calories'); }
 }
 
+/**
+ * The backend refused a Pro action: no subscription and no free uses left
+ * (`utils/free-uses`). Callers send the user to the paywall.
+ */
+export class ProRequiredError extends Error {
+  constructor() { super('upgrade_required'); }
+}
+
+function isUpgradeRequired(status: number, body: Record<string, unknown>): boolean {
+  return status === 403 && body?.upgrade_required === true;
+}
+
 const DEFAULT_MEAL_GOAL = 2100;
 
 /** Foods barely change, so a resolved detail record is good for a long time. */
@@ -435,7 +450,7 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
   }, [status, user?.id, fetchLogs]);
 
   // ── Add meal (manual) ────────────────────────────────────────────────────
-  const addMeal = useCallback(async (entry: ManualMealInput, imageUrl?: string) => {
+  const addMeal = useCallback(async (entry: ManualMealInput, imageUrl?: string, localPhotoUri?: string) => {
     const now      = new Date();
     const tempId   = `optimistic-${Date.now()}`;
     const optimistic: MealItem = {
@@ -447,7 +462,9 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
       carbs:   entry.carbs,
       fat:     entry.fat,
       time:    now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-      imageUrl,
+      // Show the on-device copy straight away; the saved row swaps it for the
+      // server URL, and MealPhoto keeps preferring the local copy by meal id.
+      imageUrl: localPhotoUri ?? imageUrl,
     };
 
     setMeals((prev) => [...prev, optimistic]);
@@ -478,6 +495,11 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
       // time-of-day guess when the API omits meal_label or returns a legacy
       // time-derived `meal` field.
       saved.meal = titleMealLabel(entry.label);
+      if (localPhotoUri) {
+        const kept = adoptPendingPhoto(localPhotoUri, saved.id);
+        // Upload failed: the local copy is the only photo, so point at it.
+        if (kept && !saved.imageUrl) saved.imageUrl = kept;
+      }
       setMeals((prev) => prev.map((m) => m.id === tempId ? saved : m));
       const bundle = extractTodayBundle(body);
       if (bundle) applyTodayReconcile(bundle);
@@ -507,11 +529,11 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
   }
 
   // ── Upload a food photo (storage only, no DB write) ──────────────────────
-  const uploadMealPhoto = useCallback(async (base64Image: string): Promise<string | null> => {
+  const uploadMealPhoto = useCallback(async (base64Image: string, base64Thumb?: string): Promise<string | null> => {
     try {
       const { ok, body } = await apiFetch('/food/upload-image', {
         method: 'POST',
-        body:   JSON.stringify({ base64Image }),
+        body:   JSON.stringify({ base64Image, ...(base64Thumb ? { base64Thumb } : {}) }),
       });
       if (!ok) return null;
       return typeof body.image_url === 'string' ? body.image_url : null;
@@ -522,14 +544,17 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
 
   // ── Preview via photo (analyze only, no DB save) ─────────────────────────
   const previewPhoto = useCallback(async (base64Image: string): Promise<PhotoPreview | null> => {
-    const { ok, body } = await apiFetch('/food/photo/preview', {
+    const { ok, status, body } = await apiFetch('/food/photo/preview', {
       method: 'POST',
       body:   JSON.stringify({ base64Image }),
     });
     if (!ok) {
       if (body?.error === 'zero_calories') throw new ZeroCaloriesError();
+      if (isUpgradeRequired(status, body)) throw new ProRequiredError();
       return null;
     }
+    // A successful scan may have spent a free use.
+    void refreshFreeUses();
     const d = body.data as Record<string, unknown>;
     if (!d) return null;
     return previewFromApiRow(d);
@@ -537,11 +562,14 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
 
   // ── Preview via barcode (lookup only, no DB save) ────────────────────────
   const previewBarcode = useCallback(async (barcode: string): Promise<BarcodePreview | null> => {
-    const { ok, body } = await apiFetch('/food/barcode/preview', {
+    const { ok, status, body } = await apiFetch('/food/barcode/preview', {
       method: 'POST',
       body:   JSON.stringify({ barcode }),
     });
-    if (!ok) return null;
+    if (!ok) {
+      if (isUpgradeRequired(status, body)) throw new ProRequiredError();
+      return null;
+    }
     const d = body.data as Record<string, unknown>;
     if (!d) return null;
     const base = previewFromApiRow(d);
@@ -596,13 +624,16 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
 
   // ── Log via barcode ──────────────────────────────────────────────────────
   const logBarcode = useCallback(async (barcode: string) => {
-    const { ok, body } = await apiFetch('/food/barcode', {
+    const { ok, status, body } = await apiFetch('/food/barcode', {
       method: 'POST',
       body:   JSON.stringify({ barcode, log_date: todayDateString() }),
     });
     if (!ok || !body.data) {
+      if (isUpgradeRequired(status, body)) throw new ProRequiredError();
       throw new Error('Failed to look up barcode');
     }
+    // A logged barcode may have spent a free use.
+    void refreshFreeUses();
     const saved = fromApiLog(body.data as Record<string, unknown>);
     setMeals((prev) => [...prev, saved]);
     applyTodayOptimistic({
@@ -644,10 +675,16 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
       }
       throw new Error('Failed to delete meal');
     }
+    deleteLocalMealPhoto(id);
     const bundle = extractTodayBundle(body);
     if (bundle) applyTodayReconcile(bundle);
     void syncToday();
   }, [meals, syncToday]);
+
+  // Housekeeping for on-device meal photos (abandoned staged copies, old photos).
+  useEffect(() => {
+    pruneLocalMealPhotos();
+  }, []);
 
   // ── Refresh ──────────────────────────────────────────────────────────────
   const refreshLogs = useCallback(async () => {
@@ -772,7 +809,7 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
       fatConsumed:      macros.fat,
     });
 
-    const { ok, body } = await apiFetch('/food/log-by-id', {
+    const { ok, status, body } = await apiFetch('/food/log-by-id', {
       method: 'POST',
       body:   JSON.stringify({
         food_id:    food.id,
@@ -783,6 +820,7 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (ok && body.data) {
+      void refreshFreeUses();
       const saved = fromApiLog(body.data as Record<string, unknown>);
       saved.meal = titleMealLabel(label);
       setMeals((prev) => prev.map((m) => m.id === tempId ? saved : m));
@@ -806,6 +844,7 @@ export function FoodProvider({ children }: { children: React.ReactNode }) {
       carbsConsumed:    -macros.carbs,
       fatConsumed:      -macros.fat,
     });
+    if (isUpgradeRequired(status, body)) throw new ProRequiredError();
     throw new Error('Failed to log food');
   }, [syncToday, user?.id]);
 
