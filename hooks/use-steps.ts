@@ -4,6 +4,14 @@ import { Platform } from 'react-native';
 import { useHealth } from '@/context/health-context';
 import { isExpoGoEnvironment } from '@/utils/healthkit';
 import { getLocalDateString } from '@/utils/date';
+import {
+  STEPS_CACHE_KEY,
+  getAsyncFn,
+  isSettled,
+  parseStepsCache,
+  queryStepsWithFallback,
+  updateStepsCache,
+} from '@/utils/steps-query';
 
 export interface DaySteps {
   /** Short label: "Mon", "Tue", … */
@@ -30,19 +38,12 @@ export interface StepsData {
 
 const HEALTH_KEY = '@roundfit/health_connected';
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const STEP_ID = 'HKQuantityTypeIdentifierStepCount';
 
 type Dict = Record<string, unknown>;
-type AsyncFn = (...args: unknown[]) => Promise<unknown>;
 
 /** Returns midnight (local) for the given date */
 function startOf(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-}
-
-/** Returns 23:59:59.999 (local) for the given date */
-function endOf(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 }
 
 /** Parses "YYYY-MM-DD" as a local date (not UTC). */
@@ -63,137 +64,6 @@ function getWeekDays(anchor: Date): Date[] {
     days.push(d);
   }
   return days;
-}
-
-function asNumber(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-
-function asDict(v: unknown): Dict | null {
-  return v !== null && typeof v === 'object' ? (v as Dict) : null;
-}
-
-function getAsyncFn(obj: Dict, name: string): AsyncFn | null {
-  const candidate = obj[name];
-  return typeof candidate === 'function' ? (candidate as AsyncFn) : null;
-}
-
-/**
- * HealthKit library versions return slightly different sample/stat shapes.
- * This parser intentionally checks multiple keys to avoid silently returning 0.
- */
-function extractStepValue(result: unknown): number {
-  if (Array.isArray(result)) {
-    const sum = result.reduce((acc, item) => {
-      const row = asDict(item);
-      if (!row) return acc;
-
-      const direct =
-        asNumber(row.quantity) ??
-        asNumber(row.value) ??
-        asNumber(row.count) ??
-        asNumber(row.qty);
-
-      if (direct !== null) return acc + direct;
-
-      const nested = asDict(row.quantity);
-      const nestedNum =
-        (nested && (asNumber(nested.count) ?? asNumber(nested.value) ?? asNumber(nested.quantity))) ?? null;
-
-      return acc + (nestedNum ?? 0);
-    }, 0);
-    return Math.max(0, Math.round(sum));
-  }
-
-  const obj = asDict(result);
-  if (!obj) return 0;
-
-  const value =
-    asNumber(obj.sumQuantity) ??
-    asNumber(obj.cumulativeSum) ??
-    asNumber(obj.value) ??
-    asNumber(obj.quantity) ??
-    asNumber(obj.count) ??
-    asNumber(obj.sum);
-
-  return Math.max(0, Math.round(value ?? 0));
-}
-
-/** Log raw HealthKit payloads (dev only). Truncate huge arrays. */
-function logHealthKitRaw(
-  source: 'queryQuantitySamples' | 'queryStatisticsForQuantity',
-  day: Date,
-  request: unknown,
-  raw: unknown,
-  err?: unknown,
-): void {
-  if (!__DEV__) return;
-  const dateStr = getLocalDateString(day);
-  if (err !== undefined) {
-    console.log('[RoundFit HealthKit RAW] error', {
-      source,
-      date: dateStr,
-      request,
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return;
-  }
-  let payload: unknown = raw;
-  if (Array.isArray(raw) && raw.length > 20) {
-    payload = {
-      length: raw.length,
-      first20: raw.slice(0, 20),
-    };
-  }
-  console.log('[RoundFit HealthKit RAW]', {
-    source,
-    date: dateStr,
-    request,
-    raw: payload,
-  });
-}
-
-async function queryStepsWithFallback(HK: Dict, day: Date): Promise<number> {
-  const from = startOf(day);
-  const to = endOf(day);
-  // Every variant MUST carry `filter.date`: without it HealthKit sums the whole
-  // history and returns a lifetime total (the ~11M steps bug).
-  const filter = { date: { startDate: from, endDate: to } };
-
-  // Deduplicated total (iPhone + Watch + apps), the same number the Health app
-  // shows. The first variant that answers wins, including a real 0: falling
-  // through on 0 is what used to reach the over-counting paths below.
-  const queryStatisticsForQuantity = getAsyncFn(HK, 'queryStatisticsForQuantity');
-  if (queryStatisticsForQuantity) {
-    const statistics = ['cumulativeSum'] as const;
-    for (const options of [{ unit: 'count', filter }, { unit: 'count()', filter }, { filter }] as Dict[]) {
-      try {
-        const res = await queryStatisticsForQuantity(STEP_ID, statistics, options);
-        logHealthKitRaw('queryStatisticsForQuantity', day, { statistics, options }, res);
-        if (res !== null && res !== undefined) return extractStepValue(res);
-      } catch (e) {
-        logHealthKitRaw('queryStatisticsForQuantity', day, { statistics, options }, undefined, e);
-      }
-    }
-  }
-
-  // Last resort, only when statistics are unavailable: sum raw samples. This can
-  // over-count when several devices recorded the same steps.
-  const queryQuantitySamples = getAsyncFn(HK, 'queryQuantitySamples');
-  if (queryQuantitySamples) {
-    for (const unit of ['count', 'count()']) {
-      const options: Dict = { unit, ascending: true, limit: 0, filter };
-      try {
-        const res = await queryQuantitySamples(STEP_ID, options);
-        logHealthKitRaw('queryQuantitySamples', day, { options }, res);
-        if (res !== null && res !== undefined) return extractStepValue(res);
-      } catch (e) {
-        logHealthKitRaw('queryQuantitySamples', day, { options }, undefined, e);
-      }
-    }
-  }
-
-  return 0;
 }
 
 /**
@@ -226,11 +96,12 @@ export function useSteps(anchorDate?: string): StepsData {
     let cancelled = false;
 
     (async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const AsyncStorage = require('@react-native-async-storage/async-storage').default as {
+        getItem: (k: string) => Promise<string | null>;
+        setItem: (k: string, v: string) => Promise<void>;
+      };
       try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default as {
-          getItem: (k: string) => Promise<string | null>;
-        };
         const val = await AsyncStorage.getItem(HEALTH_KEY);
         if (val !== 'true') return;
       } catch {
@@ -256,13 +127,28 @@ export function useSteps(anchorDate?: string): StepsData {
         const weekDays = getWeekDays(anchorDate ? parseLocalDate(anchorDate) : new Date());
         const today = startOf(new Date()).getTime();
 
+        // Finished days come from the cache; only today and unsettled days
+        // are read from HealthKit.
+        const cache = parseStepsCache(await AsyncStorage.getItem(STEPS_CACHE_KEY).catch(() => null));
+        const fresh: { date: string; steps: number }[] = [];
+
         const results = await Promise.all(
           weekDays.map(async (d): Promise<DaySteps> => {
+            const date = getLocalDateString(d);
             const isFuture = startOf(d).getTime() > today;
-            const steps = isFuture ? 0 : await queryStepsWithFallback(HK, d);
+            let steps = 0;
+            if (!isFuture) {
+              const cached = cache[date];
+              if (isSettled(date, cached)) {
+                steps = cached!.steps;
+              } else {
+                steps = await queryStepsWithFallback(HK, d);
+                fresh.push({ date, steps });
+              }
+            }
             return {
               label: DAY_LABELS[d.getDay()],
-              date: getLocalDateString(d),
+              date,
               steps,
               isToday: startOf(d).getTime() === today,
             };
@@ -280,6 +166,15 @@ export function useSteps(anchorDate?: string): StepsData {
         }
 
         if (!cancelled) setDays(results);
+
+        // Past days only: today is never final.
+        const todayStr = getLocalDateString(new Date());
+        const toKeep = fresh.filter((f) => f.date < todayStr);
+        if (toKeep.length > 0) {
+          AsyncStorage.setItem(STEPS_CACHE_KEY, JSON.stringify(updateStepsCache(cache, toKeep))).catch(
+            () => {},
+          );
+        }
       } finally {
         if (!cancelled) setIsLoading(false);
       }

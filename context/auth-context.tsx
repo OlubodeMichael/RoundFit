@@ -1350,6 +1350,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.multiRemove([
         "@roundfit/health_connected",
         "@roundfit/last_health_sync",
+        "@roundfit/steps_by_day_v1",
       ]);
     } catch { /* storage unavailable */ }
 
