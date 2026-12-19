@@ -20,6 +20,8 @@ export interface PickInputs {
   state: TourState;
   /** The page hint already shown this session, if any (max one). */
   sessionPageHint: PageHintId | null;
+  /** Tab the walkthrough is on right now (its last step is on Profile). */
+  tourScreen?: 'home' | 'profile';
 }
 
 /** Tab-root screen for a router segment path. */
@@ -49,19 +51,16 @@ export function daysSince(iso: string | null | undefined, now = Date.now()): num
  * The part of the tour allowed on `screen` right now, or null. Order: the
  * welcome card, then the Home walkthrough (both on Home), then page hints.
  */
-export function pickHint({ screen, state, sessionPageHint }: PickInputs): HintId | null {
+export function pickHint({ screen, state, sessionPageHint, tourScreen = 'home' }: PickInputs): HintId | null {
   if (!screen || state.skippedAll) return null;
   const done = (id: HintId) => state.completed.includes(id);
 
   if (!done('welcome')) return screen === 'home' ? 'welcome' : null;
-  if (!done('home_tour')) return screen === 'home' ? 'home_tour' : null;
+  if (!done('home_tour')) return screen === tourScreen ? 'home_tour' : null;
 
   const page = (id: PageHintId, on: TourScreen): boolean =>
     screen === on && !done(id) && (sessionPageHint === null || sessionPageHint === id);
 
-  // Right after the walkthrough ends or is skipped the app lands on Profile;
-  // point at "Replay app tour" before anything else there.
-  if (screen === 'profile' && !done('replay_tour')) return 'replay_tour';
   if (page('progress_trends', 'progress')) return 'progress_trends';
   if (page('profile_badges', 'profile')) return 'profile_badges';
   return null;

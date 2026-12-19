@@ -15,8 +15,8 @@ Sections 4 (principle 2), 5 and 7 below are superseded by this section.
    record button (start a live workout) and the Log button. Home scrolls itself to each
    card. Cards that aren't there for this user (e.g. Readiness before any data) are
    skipped and left out of the count. Nothing underneath can be tapped during the walkthrough.
-3. **Ends on Profile:** when the walkthrough ends or is skipped (including Skip on the
-   welcome card), the app goes to Profile and a one-time tip spotlights "Replay app tour".
+3. **Ends on Profile:** the walkthrough's last step (15) moves to Profile and spotlights
+   "Replay app tour". Skip at any point (including on the welcome card) jumps to that step.
 4. **Page hints:** the first time Progress or Profile is opened, one card explains it
    (Got it / Skip tips). At most one per session.
 

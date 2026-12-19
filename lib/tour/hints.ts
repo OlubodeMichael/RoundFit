@@ -5,14 +5,14 @@
  * 2. `home_tour`: a walkthrough paged with Next. It spotlights each part of
  *    Home and then each button in the tab bar, and says what it is for. The
  *    user only reads and taps Next; nothing underneath can be tapped.
- * 3. When the walkthrough ends or is skipped, the app goes to Profile and
- *    `replay_tour` points at "Replay app tour" so people know where it lives.
- * 4. Page hints: the first time Progress or Profile is opened, one card
+ *    Its last step is on Profile: it points at "Replay app tour" so people
+ *    know where it lives. Skip jumps straight to that step.
+ * 3. Page hints: the first time Progress or Profile is opened, one card
  *    explains that page. At most one per app session.
  */
 import type { MascotAction } from '@/components/mascot/LivingMascot';
 
-export type HintId = 'welcome' | 'home_tour' | 'replay_tour' | 'progress_trends' | 'profile_badges';
+export type HintId = 'welcome' | 'home_tour' | 'progress_trends' | 'profile_badges';
 
 /** Elements the tour can spotlight. Wrapped in the UI with `<TourTarget id=…>`. */
 export type TargetId =
@@ -59,6 +59,8 @@ export interface TourStep {
   title: string;
   body: string;
   mascot: MascotAction;
+  /** Tab the step is on. Default Home. */
+  screen?: 'home' | 'profile';
 }
 
 export const WELCOME = {
@@ -154,11 +156,25 @@ export const HOME_TOUR: TourStep[] = [
     target: 'log_fab',
     title: 'Log anything',
     body: 'Meals, water, sleep, weight and workouts all start here. Tap + whenever you want to add something.',
+    mascot: 'idle',
+  },
+  {
+    target: 'profile_replay',
+    screen: 'profile',
+    title: 'Take the tour again anytime',
+    body: "That's the tour! Want a refresher later? Tap Replay app tour here in Profile.",
     mascot: 'celebrate',
   },
 ];
 
-export type PageHintId = Extract<HintId, 'replay_tour' | 'progress_trends' | 'profile_badges'>;
+/** The last walkthrough step: "Replay app tour" on Profile. Skip jumps here. */
+export const REPLAY_STEP = HOME_TOUR.length - 1;
+
+export function stepScreen(i: number): 'home' | 'profile' {
+  return HOME_TOUR[i]?.screen ?? 'home';
+}
+
+export type PageHintId = Extract<HintId, 'progress_trends' | 'profile_badges'>;
 
 export interface PageHint {
   id: PageHintId;
@@ -169,13 +185,6 @@ export interface PageHint {
 }
 
 export const PAGE_HINTS: Record<PageHintId, PageHint> = {
-  replay_tour: {
-    id: 'replay_tour',
-    target: 'profile_replay',
-    title: 'Take the tour again anytime',
-    body: 'Want a refresher later? Tap Replay app tour here in Profile.',
-    mascot: 'wave',
-  },
   progress_trends: {
     id: 'progress_trends',
     target: 'progress_weight',
@@ -193,14 +202,13 @@ export const PAGE_HINTS: Record<PageHintId, PageHint> = {
 };
 
 export function isPageHint(id: HintId): id is PageHintId {
-  return id === 'replay_tour' || id === 'progress_trends' || id === 'profile_badges';
+  return id === 'progress_trends' || id === 'profile_badges';
 }
 
 /** Wait after landing on a screen, so cards finish animating in first. */
 export const SHOW_DELAY_MS: Record<HintId, number> = {
   welcome: 1100,
   home_tour: 450,
-  replay_tour: 650,
   progress_trends: 900,
   profile_badges: 700,
 };

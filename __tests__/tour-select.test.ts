@@ -63,25 +63,19 @@ describe('welcome and Home walkthrough', () => {
   });
 });
 
-describe('replay tip', () => {
-  it('points at Replay app tour on Profile once the walkthrough is done or skipped', () => {
-    expect(pickHint(base({ screen: 'profile' }, done('welcome', 'home_tour')))).toBe('replay_tour');
+describe('walkthrough on Profile', () => {
+  it('follows the tour to Profile for its last step', () => {
+    expect(pickHint(base({ screen: 'profile', tourScreen: 'profile' }, done('welcome')))).toBe('home_tour');
+    expect(pickHint(base({ screen: 'home', tourScreen: 'profile' }, done('welcome')))).toBe(null);
   });
 
-  it('wins over the Badges tip and only shows once', () => {
-    expect(
-      pickHint(base({ screen: 'profile', sessionPageHint: 'progress_trends' }, done('welcome', 'home_tour'))),
-    ).toBe('replay_tour');
-    expect(pickHint(base({ screen: 'profile' }, done('welcome', 'home_tour', 'replay_tour')))).toBe('profile_badges');
-  });
-
-  it('waits until the walkthrough is over', () => {
+  it('stays on Home otherwise', () => {
     expect(pickHint(base({ screen: 'profile' }, done('welcome')))).toBe(null);
   });
 });
 
 describe('page hints', () => {
-  const toured = done('welcome', 'home_tour', 'replay_tour');
+  const toured = done('welcome', 'home_tour');
 
   it('show on their page once the walkthrough is done', () => {
     expect(pickHint(base({ screen: 'progress' }, toured))).toBe('progress_trends');

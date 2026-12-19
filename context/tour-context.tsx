@@ -25,7 +25,9 @@ import {
   PAGE_HINTS,
   SHOW_DELAY_MS,
   TAB_BAR_TARGETS,
+  REPLAY_STEP,
   isPageHint,
+  stepScreen,
   type HintId,
   type PageHintId,
   type TargetId,
@@ -110,6 +112,15 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
   // Walkthrough steps whose card is not on screen, so the counter leaves them out.
   const [missingSteps, setMissingSteps] = useState<ReadonlySet<number>>(new Set());
   const [moving, setMoving] = useState(false);
+  // Tab the walkthrough is on. Its last step ("Replay app tour") is on
+  // Profile, so the tour hops there and carries on.
+  const router = useRouter();
+  const [tourScreen, setTourScreenState] = useState<'home' | 'profile'>('home');
+  const tourScreenRef = useRef<'home' | 'profile'>('home');
+  const setTourScreen = useCallback((next: 'home' | 'profile') => {
+    tourScreenRef.current = next;
+    setTourScreenState(next);
+  }, []);
 
   const activeRef = useRef<ActiveHint | null>(null);
   activeRef.current = active;
@@ -125,6 +136,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setActive(null);
     setSessionPageHint(null);
     resumeStep.current = 0;
+    setTourScreen('home');
     if (!userId) return;
     let cancelled = false;
     void loadTourState(userId).then((s) => {
@@ -135,7 +147,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, setTourScreen]);
 
   const setState = useCallback(
     (update: (prev: TourState) => TourState) => {
@@ -178,9 +190,9 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
 
   const candidate = useMemo<HintId | null>(() => {
     if (!gateOpen || !state) return null;
-    const id = pickHint({ screen, state, sessionPageHint });
+    const id = pickHint({ screen, state, sessionPageHint, tourScreen });
     return id && !skippedThisVisit.has(id) ? id : null;
-  }, [gateOpen, state, screen, sessionPageHint, skippedThisVisit]);
+  }, [gateOpen, state, screen, sessionPageHint, skippedThisVisit, tourScreen]);
 
   // ── Measuring ─────────────────────────────────────────────────────────────
   const topLimit = insets.top + TOP_MARGIN;
@@ -226,14 +238,6 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     [topLimit, bottomLimit],
   );
 
-  /**
-   * After the walkthrough ends or is skipped: go to Profile, where the
-   * `replay_tour` tip points at "Replay app tour".
-   */
-  const router = useRouter();
-  const goToReplay = useCallback(() => {
-    setTimeout(() => router.navigate('/(tabs)/profile'), 250);
-  }, [router]);
 
   /** Show walkthrough step `from`, or the next one whose card is on screen. */
   const showStep = useCallback(
@@ -241,7 +245,17 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
       const token = ++run.current;
       if (activeRef.current) setMoving(true);
       for (let i = from; i < HOME_TOUR.length; i++) {
-        const rect = await locate(HOME_TOUR[i].target, 'home');
+        const where = stepScreen(i);
+        if (where !== tourScreenRef.current) {
+          // Hop to that tab; the tour picks up at step i once it is there.
+          resumeStep.current = i;
+          setActive(null);
+          getTourScroller('home')?.scrollToTop();
+          setTourScreen(where);
+          router.navigate(where === 'profile' ? '/(tabs)/profile' : '/(tabs)');
+          return;
+        }
+        const rect = await locate(HOME_TOUR[i].target, where);
         if (token !== run.current) return;
         if (rect) {
           resumeStep.current = i;
@@ -257,12 +271,13 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
       setMoving(false);
       setActive(null);
       getTourScroller('home')?.scrollToTop();
+      getTourScroller('profile')?.scrollToTop();
       resumeStep.current = 0;
-      setState((prev) => withCompleted(prev, ['home_tour']));
+      setTourScreen('home');
+      setState((prev) => withCompleted(prev, ['welcome', 'home_tour']));
       track('tour_hint_completed', { hint_id: 'home_tour' });
-      goToReplay();
     },
-    [locate, setState, track, goToReplay],
+    [locate, setState, track, router, setTourScreen],
   );
 
   // ── Showing the candidate ─────────────────────────────────────────────────
@@ -285,22 +300,21 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (candidate === 'home_tour') {
-        // Find the cards that are not there for this user (they measure as
-        // nothing even when scrolled out of view), so "3 of 11" is right from
-        // the first step.
-        const found = await Promise.all(HOME_TOUR.map((s) => measureTarget(s.target)));
-        if (cancelled) return;
-        setMissingSteps(new Set(found.flatMap((r, i) => (r ? [] : [i]))));
+        if (tourScreenRef.current === 'home') {
+          // Find the Home cards that are not there for this user (they
+          // measure as nothing even when scrolled out of view), so "3 of 11"
+          // is right from the first step. Steps on other tabs are not checked.
+          const found = await Promise.all(
+            HOME_TOUR.map((s, i) => (stepScreen(i) === 'home' ? measureTarget(s.target) : true)),
+          );
+          if (cancelled) return;
+          setMissingSteps(new Set(found.flatMap((r, i) => (r ? [] : [i]))));
+        }
         void showStep(resumeStep.current);
         return;
       }
       if (isPageHint(candidate)) {
-        // The replay tip may sit below the fold on Profile; the others wait
-        // for a visit where their card is already in view.
-        const rect = await locate(
-          PAGE_HINTS[candidate].target,
-          candidate === 'replay_tour' ? 'profile' : null,
-        );
+        const rect = await locate(PAGE_HINTS[candidate].target, null);
         if (cancelled) return;
         if (!rect) {
           // Below the fold: try again on the next visit.
@@ -334,17 +348,17 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     void showStep(cur.step + 1);
   }, [showStep]);
 
+  /** Skip goes to the last step, "Replay app tour" on Profile. */
   const skipTour = useCallback(() => {
     const cur = activeRef.current;
     track('tour_skipped', { hint_id: cur?.id ?? 'welcome', step: cur?.step ?? 0 });
-    run.current++;
-    setMoving(false);
-    setActive(null);
-    resumeStep.current = 0;
-    getTourScroller('home')?.scrollToTop();
-    setState((prev) => withCompleted(prev, ['welcome', 'home_tour']));
-    goToReplay();
-  }, [setState, track, goToReplay]);
+    if (cur?.id === 'home_tour' && cur.step >= REPLAY_STEP) {
+      void showStep(HOME_TOUR.length); // already there: finish
+      return;
+    }
+    if (cur?.id === 'welcome') setState((prev) => withCompleted(prev, ['welcome']));
+    void showStep(REPLAY_STEP);
+  }, [setState, track, showStep]);
 
   const gotIt = useCallback(
     (id: PageHintId) => {
@@ -367,12 +381,9 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setSessionPageHint(null);
     setMissingSteps(new Set());
     resumeStep.current = 0;
-    // Keep the "replay lives here" tip seen: whoever replays already knows.
-    setState((prev) => ({
-      ...EMPTY_TOUR_STATE,
-      completed: prev.completed.includes('replay_tour') ? ['replay_tour'] : [],
-    }));
-  }, [setState]);
+    setTourScreen('home');
+    setState(() => ({ ...EMPTY_TOUR_STATE }));
+  }, [setState, setTourScreen]);
 
   const tourLength = HOME_TOUR.length - missingSteps.size;
   const tourPosition =
