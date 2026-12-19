@@ -1,10 +1,19 @@
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Activity,
+  ArrowLeftRight,
+  Bug,
   Check,
+  Clock,
   CreditCard,
+  Lock,
+  MessageCircle,
+  Puzzle,
   Sparkles,
   Trash2,
   UserRound,
+  Wallet,
   X,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -27,6 +36,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LivingMascot } from '@/components/mascot/LivingMascot';
 import { useSettingsPalette, type SettingsPalette } from '@/components/profile/settings-ui';
 import { SwipeToConfirm } from '@/components/ui/SwipeToConfirm';
 import {
@@ -46,6 +56,17 @@ import {
  */
 
 const DANGER = '#EF4444';
+
+/** Icon + gradient tile per reason, same tile language as Complete profile. */
+const REASON_STYLE: Record<AccountDeletionReason, { icon: LucideIcon; tint: [string, string] }> = {
+  not_using:        { icon: Clock,          tint: ['#A78BFA', '#7C3AED'] },
+  missing_features: { icon: Puzzle,         tint: ['#4CC3FA', '#0EA5E9'] },
+  too_expensive:    { icon: Wallet,         tint: ['#3DDC97', '#10B981'] },
+  privacy:          { icon: Lock,           tint: ['#94A3B8', '#64748B'] },
+  bugs:             { icon: Bug,            tint: ['#FB9A4B', '#F97316'] },
+  other_app:        { icon: ArrowLeftRight, tint: ['#F472B6', '#DB2777'] },
+  other:            { icon: MessageCircle,  tint: ['#FBBF24', '#F59E0B'] },
+};
 
 export interface DeleteAccountModalProps {
   visible: boolean;
@@ -93,56 +114,66 @@ function useKeyboardHeight() {
   return { height, open };
 }
 
-function StepBar({ step, P }: { step: Step; P: SettingsPalette }) {
+function StepPill({ step, P }: { step: Step; P: SettingsPalette }) {
+  const n = step === 'reason' ? 1 : 2;
   return (
-    <View style={s.stepBar} accessibilityLabel={step === 'reason' ? 'Step 1 of 2' : 'Step 2 of 2'}>
-      <View style={[s.stepSeg, { backgroundColor: DANGER }]} />
-      <View style={[s.stepSeg, { backgroundColor: step === 'confirm' ? DANGER : P.edge }]} />
+    <View style={[s.stepPill, { backgroundColor: P.sunken }]} accessibilityLabel={`Step ${n} of 2`}>
+      <View style={s.stepDots}>
+        <View style={[s.stepDot, { backgroundColor: P.text }]} />
+        <View style={[s.stepDot, { backgroundColor: n === 2 ? DANGER : P.faint }]} />
+      </View>
+      <Text style={[s.stepText, { color: P.dim }]}>Step {n} of 2</Text>
     </View>
   );
 }
 
 function ReasonRow({
-  label,
+  reason,
   selected,
   onPress,
   disabled,
+  first,
   P,
 }: {
-  label: string;
+  reason: AccountDeletionReason;
   selected: boolean;
   onPress: () => void;
   disabled: boolean;
+  first: boolean;
   P: SettingsPalette;
 }) {
+  const { icon: Icon, tint } = REASON_STYLE[reason];
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="radio"
-      accessibilityState={{ selected, disabled }}
-      style={({ pressed }) => [
-        s.reasonRow,
-        {
-          backgroundColor: selected ? (P.isDark ? 'rgba(239,68,68,0.12)' : 'rgba(239,68,68,0.06)') : P.sunken,
-          borderColor: selected ? DANGER : P.edge,
-        },
-        pressed && !disabled && { opacity: 0.85 },
-      ]}
-    >
-      <Text style={[s.reasonLabel, { color: P.text, fontWeight: selected ? '600' : '500' }]}>
-        {label}
-      </Text>
-      <View
-        style={[
-          s.radio,
-          { borderColor: selected ? DANGER : P.faint },
-          selected && { backgroundColor: DANGER },
+    <View>
+      {!first && <View style={[s.reasonDivider, { backgroundColor: P.hair }]} />}
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="radio"
+        accessibilityState={{ selected, disabled }}
+        style={({ pressed }) => [
+          s.reasonRow,
+          selected && { backgroundColor: P.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(17,17,16,0.04)' },
+          pressed && !disabled && { opacity: 0.7 },
         ]}
       >
-        {selected && <Check size={12} color="#FFF" strokeWidth={3} />}
-      </View>
-    </Pressable>
+        <LinearGradient colors={tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.reasonTile}>
+          <Icon size={16} color="#FFFFFF" strokeWidth={2.4} />
+        </LinearGradient>
+        <Text style={[s.reasonLabel, { color: P.text }, selected && s.reasonLabelOn]}>
+          {DELETION_REASON_LABELS[reason]}
+        </Text>
+        <View
+          style={[
+            s.radio,
+            { borderColor: selected ? P.text : P.faint },
+            selected && { backgroundColor: P.text },
+          ]}
+        >
+          {selected && <Check size={12} color={P.card} strokeWidth={3.2} />}
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -252,28 +283,34 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
             </View>
 
             {/* Header */}
+            <Pressable
+              onPress={close}
+              disabled={deleting}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [s.closeBtn, { backgroundColor: P.sunken, opacity: pressed ? 0.6 : 1 }]}
+            >
+              <X size={17} color={P.text} strokeWidth={2.4} />
+            </Pressable>
+
             <View style={s.header}>
-              <View style={{ flex: 1, gap: 10 }}>
-                <StepBar step={step} P={P} />
-                <Text style={[s.title, { color: P.text }]}>
-                  {step === 'reason' ? 'Why are you leaving?' : 'Delete your account?'}
-                </Text>
-                <Text style={[s.subtitle, { color: P.dim }]}>
-                  {step === 'reason'
-                    ? 'Your answer helps us make RoundFit better.'
-                    : 'This is permanent and cannot be undone.'}
-                </Text>
-              </View>
-              <Pressable
-                onPress={close}
-                disabled={deleting}
-                hitSlop={12}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                style={({ pressed }) => [s.closeBtn, { backgroundColor: P.sunken, opacity: pressed ? 0.7 : 1 }]}
-              >
-                <X size={18} color={P.dim} strokeWidth={2.4} />
-              </Pressable>
+              <StepPill step={step} P={P} />
+              {step === 'reason' ? (
+                <LivingMascot action="wave" fallbackAction="idle" size={64} />
+              ) : (
+                <View style={[s.dangerBadge, { backgroundColor: P.isDark ? 'rgba(239,68,68,0.16)' : '#FEF3F2' }]}>
+                  <Trash2 size={24} color={DANGER} strokeWidth={2.2} />
+                </View>
+              )}
+              <Text style={[s.title, { color: P.text }]} accessibilityRole="header">
+                {step === 'reason' ? 'Why are you leaving?' : 'Delete your account?'}
+              </Text>
+              <Text style={[s.subtitle, { color: P.dim }]}>
+                {step === 'reason'
+                  ? 'Sorry to see you go. Your answer helps us make RoundFit better.'
+                  : 'This is permanent and cannot be undone.'}
+              </Text>
             </View>
 
             {/* Body */}
@@ -287,20 +324,26 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
               bounces={false}
             >
               {step === 'reason' ? (
-                <View style={{ gap: 8 }}>
-                  {ACCOUNT_DELETION_REASONS.map((r) => (
-                    <ReasonRow
-                      key={r}
-                      label={DELETION_REASON_LABELS[r]}
-                      selected={reason === r}
-                      onPress={() => setReason(r)}
-                      disabled={deleting}
-                      P={P}
-                    />
-                  ))}
+                <View>
+                  <View style={[s.reasonCard, { backgroundColor: P.card, borderColor: P.edge }]} accessibilityRole="radiogroup">
+                    {ACCOUNT_DELETION_REASONS.map((r, i) => (
+                      <ReasonRow
+                        key={r}
+                        reason={r}
+                        first={i === 0}
+                        selected={reason === r}
+                        onPress={() => {
+                          if (reason !== r) void Haptics.selectionAsync();
+                          setReason(r);
+                        }}
+                        disabled={deleting}
+                        P={P}
+                      />
+                    ))}
+                  </View>
 
                   {reason !== null && (
-                    <View style={{ gap: 8, marginTop: 10 }}>
+                    <View style={{ gap: 8, marginTop: 16 }}>
                       <Text style={[s.fieldLabel, { color: P.dim }]}>
                         {needsDetails ? 'Tell us more' : 'Anything else? (optional)'}
                       </Text>
@@ -327,7 +370,9 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
                       <View key={title}>
                         {idx > 0 ? <View style={[s.groupDivider, { backgroundColor: P.hair }]} /> : null}
                         <View style={s.groupRow}>
-                          <Icon size={20} color={P.dim} strokeWidth={1.8} />
+                          <View style={[s.lossTile, { backgroundColor: P.card }]}>
+                            <Icon size={17} color={P.text} strokeWidth={2} />
+                          </View>
                           <View style={s.groupText}>
                             <Text style={[s.groupTitle, { color: P.text }]}>{title}</Text>
                             <Text style={[s.groupDetail, { color: P.dim }]}>{detail}</Text>
@@ -356,7 +401,8 @@ export function DeleteAccountModal({ visible, onClose, onDelete }: DeleteAccount
                   accessibilityRole="button"
                   style={({ pressed }) => [
                     s.primaryBtn,
-                    { backgroundColor: canContinue ? P.text : P.sunken, opacity: pressed ? 0.85 : 1 },
+                    { backgroundColor: canContinue ? P.text : P.sunken },
+                    pressed && canContinue && s.btnPressed,
                   ]}
                 >
                   <Text style={[s.primaryText, { color: canContinue ? P.card : P.faint }]}>Continue</Text>
@@ -404,8 +450,8 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
     overflow: 'hidden',
   },
   grabber: {
@@ -419,40 +465,53 @@ const s = StyleSheet.create({
     borderRadius: 3,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 16,
-    paddingHorizontal: 22,
-    paddingTop: 8,
-    paddingBottom: 18,
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 28,
+    paddingTop: 4,
+    paddingBottom: 20,
   },
-  stepBar: {
+  stepPill: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    height: 24,
+    borderRadius: 12,
+    marginBottom: 2,
+  },
+  stepDots: { flexDirection: 'row', gap: 3 },
+  stepDot: { width: 6, height: 6, borderRadius: 3 },
+  stepText: { fontSize: 12, fontWeight: '600', letterSpacing: 0.1 },
+  dangerBadge: {
     width: 64,
-  },
-  stepSeg: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-  },
-  title: {
-    fontFamily: 'Syne_700Bold',
-    fontSize: 24,
-    letterSpacing: -0.5,
-    lineHeight: 29,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: -4,
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  title: {
+    fontFamily: 'Archivo_600SemiBold',
+    fontSize: 26,
+    letterSpacing: -0.6,
+    lineHeight: 31,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
+  closeBtn: {
+    position: 'absolute',
+    top: 14,
+    right: 16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   body: {
     flexGrow: 0,
@@ -462,19 +521,38 @@ const s = StyleSheet.create({
     paddingHorizontal: 22,
     paddingBottom: 18,
   },
+  reasonCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
   reasonRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 16,
-    minHeight: 52,
-    borderRadius: 14,
-    borderWidth: 1,
+    paddingHorizontal: 14,
+    minHeight: 56,
+  },
+  reasonDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 58,
+  },
+  reasonTile: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   reasonLabel: {
     flex: 1,
     fontSize: 15,
+    fontWeight: '500',
     letterSpacing: -0.2,
+  },
+  reasonLabelOn: {
+    fontFamily: 'Archivo_600SemiBold',
+    fontWeight: undefined,
   },
   radio: {
     width: 22,
@@ -510,19 +588,26 @@ const s = StyleSheet.create({
     marginBottom: 8,
   },
   group: {
-    borderRadius: 16,
+    borderRadius: 20,
     paddingLeft: 16,
+  },
+  lossTile: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   groupRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     paddingVertical: 13,
     paddingRight: 16,
   },
   groupDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 34,
+    marginLeft: 44,
   },
   groupText: {
     flex: 1,
@@ -558,15 +643,15 @@ const s = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   primaryBtn: {
-    height: 54,
-    borderRadius: 16,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  btnPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   primaryText: {
+    fontFamily: 'Archivo_600SemiBold',
     fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.2,
   },
   secondaryBtn: {
     height: 44,
@@ -574,7 +659,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryText: {
+    fontFamily: 'Archivo_600SemiBold',
     fontSize: 15,
-    fontWeight: '600',
   },
 });
