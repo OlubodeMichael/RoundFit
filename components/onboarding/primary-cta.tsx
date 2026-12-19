@@ -13,6 +13,8 @@ interface Props {
   hidden?: boolean;
   /** Shows both Prev and Continue but disables them (e.g. while content animates in). */
   locked?: boolean;
+  /** What Prev does. Default: go back a screen (or to /auth). */
+  onBack?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -22,6 +24,7 @@ type FooterAction = {
   disabled: boolean;
   hidden: boolean;
   locked: boolean;
+  onBack?: () => void;
 };
 type FooterContextValue = {
   action: FooterAction | null;
@@ -46,7 +49,7 @@ function FooterButtons({ action, style }: { action: FooterAction; style?: StyleP
         style={[s.previous, { opacity: action.locked ? 0.35 : 1 }]}
         activeOpacity={0.72}
         disabled={action.locked}
-        onPress={() => safeBack(router, '/auth')}
+        onPress={() => (action.onBack ? action.onBack() : safeBack(router, '/auth'))}
         accessibilityRole="button"
         accessibilityLabel="Previous question"
         accessibilityState={{ disabled: action.locked }}
@@ -99,21 +102,31 @@ export function OnboardingFooter() {
 }
 
 /** Registers a screen's action with the persistent footer. */
-export function PrimaryCTA({ label, onPress, disabled = false, hidden = false, locked = false, style }: Props) {
+export function PrimaryCTA({ label, onPress, disabled = false, hidden = false, locked = false, onBack, style }: Props) {
   const context = useContext(FooterContext);
   const register = context?.register;
   const onPressRef = useRef(onPress);
   onPressRef.current = onPress;
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  const hasBack = !!onBack;
 
   useFocusEffect(
     useCallback(() => {
       if (!register) return;
-      register({ label, disabled, hidden, locked, onPress: () => onPressRef.current() });
-    }, [disabled, hidden, locked, label, register]),
+      register({
+        label,
+        disabled,
+        hidden,
+        locked,
+        onPress: () => onPressRef.current(),
+        onBack: hasBack ? () => onBackRef.current?.() : undefined,
+      });
+    }, [disabled, hidden, locked, label, register, hasBack]),
   );
 
   if (context || hidden) return null;
-  return <FooterButtons action={{ label, disabled, hidden, locked, onPress }} style={style} />;
+  return <FooterButtons action={{ label, disabled, hidden, locked, onPress, onBack }} style={style} />;
 }
 
 const s = StyleSheet.create({

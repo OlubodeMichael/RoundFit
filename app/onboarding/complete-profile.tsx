@@ -14,7 +14,6 @@ import { WhyWeAsk } from '@/components/onboarding/why-we-ask';
 import { hasActiveUserSession } from '@/context/auth-context';
 import { useAuth } from '@/hooks/use-auth';
 import { hasStoredAccessToken } from '@/utils/api';
-import { safeBack } from '@/utils/navigation';
 
 // Onboarding's warm light palette (same as the steps that follow).
 const BG = '#FAFAF8';
@@ -44,11 +43,26 @@ const enter = (i: number) =>
 export default function CompleteProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { status, user, recoverExistingProfile } = useAuth();
+  const { status, user, recoverExistingProfile, signOut } = useAuth();
   // Opened from Settings > Developer to preview the design: no profile
   // checks, no redirects, and Continue / back just close it.
   const { preview } = useLocalSearchParams<{ preview?: string }>();
   const isPreview = preview === '1';
+
+  // Back leaves sign-up for the landing screen (log in / sign up). The social
+  // session has no profile yet, so it is signed out first; otherwise the root
+  // guard sees `needs-profile` and sends the user straight back here.
+  const leaveToAuth = async () => {
+    if (isPreview) {
+      router.back();
+      return;
+    }
+    try {
+      await signOut();
+    } finally {
+      router.replace('/auth');
+    }
+  };
 
   // While parked on this screen in `needs-profile`, re-check `/auth/me` a few
   // times with backoff instead of only once on mount. A genuinely-new OAuth
@@ -99,7 +113,7 @@ export default function CompleteProfileScreen() {
     <OnboardingScroll style={[s.root, { paddingTop: insets.top + 8 }]}>
       <View style={s.topBar}>
         <Pressable
-          onPress={() => (isPreview ? router.back() : safeBack(router, '/auth/auth-options'))}
+          onPress={() => void leaveToAuth()}
           style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
           hitSlop={6}
           accessibilityRole="button"
@@ -177,6 +191,7 @@ export default function CompleteProfileScreen() {
       </Animated.View>
 
       <PrimaryCTA
+        onBack={() => void leaveToAuth()}
         label="Let's go"
         onPress={() =>
           isPreview
