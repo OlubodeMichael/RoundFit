@@ -243,8 +243,9 @@ export function StepsWeekCard({
 
   // Monday-first week; zeros until HealthKit answers. The selected day's bar
   // takes the shown count, so it fills even before the week has loaded.
-  // Unselected days are neutral grey so the selected day's colour stands out.
-  const neutralBar = P.isDark ? 'rgba(235,235,245,0.28)' : 'rgba(60,60,67,0.22)';
+  // Other days fill in a softer steps blue; only the selected day gets the full
+  // gradient, the spotlight and the coloured label.
+  const otherBar = `${stepsTone(P.isDark, false).iconBg}${P.isDark ? '80' : '73'}`;
   const week = DAY_LETTERS.map((letter, i) => {
     const isSelected = i === selIdx;
     const daySteps = days[i]?.steps ?? 0;
@@ -369,7 +370,7 @@ export function StepsWeekCard({
                   <Animated.View
                     style={[
                       s.bar,
-                      { height, backgroundColor: d.isSelected ? accent.iconBg : neutralBar },
+                      { height, backgroundColor: d.isSelected ? accent.iconBg : otherBar },
                     ]}
                   >
                     {d.isSelected ? (
