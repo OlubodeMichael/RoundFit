@@ -156,57 +156,37 @@ function logHealthKitRaw(
 async function queryStepsWithFallback(HK: Dict, day: Date): Promise<number> {
   const from = startOf(day);
   const to = endOf(day);
+  // Every variant MUST carry `filter.date`: without it HealthKit sums the whole
+  // history and returns a lifetime total (the ~11M steps bug).
+  const filter = { date: { startDate: from, endDate: to } };
 
-  // queryStatisticsForQuantity deduplicates overlapping sources (iPhone + Watch + apps)
-  // and matches what the Health app displays. Try this first.
+  // Deduplicated total (iPhone + Watch + apps), the same number the Health app
+  // shows. The first variant that answers wins, including a real 0: falling
+  // through on 0 is what used to reach the over-counting paths below.
   const queryStatisticsForQuantity = getAsyncFn(HK, 'queryStatisticsForQuantity');
   if (queryStatisticsForQuantity) {
     const statistics = ['cumulativeSum'] as const;
-    const optionVariants: Dict[] = [
-      { unit: 'count', filter: { date: { startDate: from, endDate: to } } },
-      { unit: 'count()', filter: { date: { startDate: from, endDate: to } } },
-      { unit: 'count', startDate: from, endDate: to },
-      { unit: 'count()', startDate: from, endDate: to },
-    ];
-
-    for (const options of optionVariants) {
+    for (const options of [{ unit: 'count', filter }, { unit: 'count()', filter }, { filter }] as Dict[]) {
       try {
         const res = await queryStatisticsForQuantity(STEP_ID, statistics, options);
         logHealthKitRaw('queryStatisticsForQuantity', day, { statistics, options }, res);
-        const steps = extractStepValue(res);
-        if (steps > 0) return steps;
+        if (res !== null && res !== undefined) return extractStepValue(res);
       } catch (e) {
         logHealthKitRaw('queryStatisticsForQuantity', day, { statistics, options }, undefined, e);
       }
     }
   }
 
-  // Fallback: sum raw samples. May over-count if multiple sources recorded the same steps.
+  // Last resort, only when statistics are unavailable: sum raw samples. This can
+  // over-count when several devices recorded the same steps.
   const queryQuantitySamples = getAsyncFn(HK, 'queryQuantitySamples');
   if (queryQuantitySamples) {
-    const optionVariants: Dict[] = [
-      {
-        unit: 'count',
-        ascending: true,
-        limit: 0,
-        filter: { date: { startDate: from, endDate: to } },
-      },
-      {
-        unit: 'count()',
-        ascending: true,
-        limit: 0,
-        filter: { date: { startDate: from, endDate: to } },
-      },
-      { from, to, unit: 'count', ascending: true },
-      { startDate: from, endDate: to, unit: 'count', ascending: true },
-    ];
-
-    for (const options of optionVariants) {
+    for (const unit of ['count', 'count()']) {
+      const options: Dict = { unit, ascending: true, limit: 0, filter };
       try {
         const res = await queryQuantitySamples(STEP_ID, options);
         logHealthKitRaw('queryQuantitySamples', day, { options }, res);
-        const steps = extractStepValue(res);
-        if (steps > 0) return steps;
+        if (res !== null && res !== undefined) return extractStepValue(res);
       } catch (e) {
         logHealthKitRaw('queryQuantitySamples', day, { options }, undefined, e);
       }

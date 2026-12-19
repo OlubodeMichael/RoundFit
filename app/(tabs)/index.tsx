@@ -502,7 +502,7 @@ export default function HomeScreen() {
     scrollOffset.current = e.nativeEvent.contentOffset.y;
   }, []);
   useEffect(() => {
-    registerTourScroller({
+    registerTourScroller('home', {
       scrollBy: (dy) => {
         const y = Math.max(scrollOffset.current + dy, 0);
         scrollOffset.current = y;
@@ -513,7 +513,7 @@ export default function HomeScreen() {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
       },
     });
-    return () => registerTourScroller(null);
+    return () => registerTourScroller('home', null);
   }, []);
 
   const { profile, avatarUrl, avatarLetter, firstName, refreshProfile, updateProfile } =

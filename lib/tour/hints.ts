@@ -5,12 +5,14 @@
  * 2. `home_tour`: a walkthrough paged with Next. It spotlights each part of
  *    Home and then each button in the tab bar, and says what it is for. The
  *    user only reads and taps Next; nothing underneath can be tapped.
- * 3. Page hints: the first time Progress or Profile is opened, one card
+ * 3. When the walkthrough ends or is skipped, the app goes to Profile and
+ *    `replay_tour` points at "Replay app tour" so people know where it lives.
+ * 4. Page hints: the first time Progress or Profile is opened, one card
  *    explains that page. At most one per app session.
  */
 import type { MascotAction } from '@/components/mascot/LivingMascot';
 
-export type HintId = 'welcome' | 'home_tour' | 'progress_trends' | 'profile_badges';
+export type HintId = 'welcome' | 'home_tour' | 'replay_tour' | 'progress_trends' | 'profile_badges';
 
 /** Elements the tour can spotlight. Wrapped in the UI with `<TourTarget id=…>`. */
 export type TargetId =
@@ -28,6 +30,7 @@ export type TargetId =
   | 'tab_profile'
   | 'burn_record'
   | 'log_fab'
+  | 'profile_replay'
   | 'progress_weight'
   | 'profile_badges';
 
@@ -155,7 +158,7 @@ export const HOME_TOUR: TourStep[] = [
   },
 ];
 
-export type PageHintId = Extract<HintId, 'progress_trends' | 'profile_badges'>;
+export type PageHintId = Extract<HintId, 'replay_tour' | 'progress_trends' | 'profile_badges'>;
 
 export interface PageHint {
   id: PageHintId;
@@ -166,6 +169,13 @@ export interface PageHint {
 }
 
 export const PAGE_HINTS: Record<PageHintId, PageHint> = {
+  replay_tour: {
+    id: 'replay_tour',
+    target: 'profile_replay',
+    title: 'Take the tour again anytime',
+    body: 'Want a refresher later? Tap Replay app tour here in Profile.',
+    mascot: 'wave',
+  },
   progress_trends: {
     id: 'progress_trends',
     target: 'progress_weight',
@@ -183,13 +193,14 @@ export const PAGE_HINTS: Record<PageHintId, PageHint> = {
 };
 
 export function isPageHint(id: HintId): id is PageHintId {
-  return id === 'progress_trends' || id === 'profile_badges';
+  return id === 'replay_tour' || id === 'progress_trends' || id === 'profile_badges';
 }
 
 /** Wait after landing on a screen, so cards finish animating in first. */
 export const SHOW_DELAY_MS: Record<HintId, number> = {
   welcome: 1100,
   home_tour: 450,
+  replay_tour: 650,
   progress_trends: 900,
   profile_badges: 700,
 };

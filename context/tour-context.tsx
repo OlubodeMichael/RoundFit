@@ -5,7 +5,7 @@
  * Mounted in `app/(tabs)/_layout.tsx`, so it only runs inside the tabs: never
  * over onboarding, auth or the paywall. The rules live in `lib/tour/select.ts`.
  */
-import { useSegments } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import React, {
   createContext,
   useCallback,
@@ -39,7 +39,12 @@ import {
   withCompleted,
   type TourState,
 } from '@/lib/tour/select';
-import { getTourScroller, measureTarget, type TargetRect } from '@/lib/tour/targets';
+import {
+  getTourScroller,
+  measureTarget,
+  type TargetRect,
+  type TourScrollerKey,
+} from '@/lib/tour/targets';
 import { loadTourState, saveTourState } from '@/lib/tour/tour-store';
 import { useIsOverlayOpen } from '@/utils/overlay-registry';
 
@@ -79,6 +84,8 @@ const TourContext = createContext<TourContextValue | null>(null);
 
 const TAB_BAR_RESERVE = 110; // floating tab bar + record button above the safe area
 const TOP_MARGIN = 12;
+/** Less of a card than this in view and the step is skipped. */
+const MIN_VISIBLE = 44;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function TourProvider({ children }: { children: React.ReactNode }) {
@@ -184,7 +191,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
    * taller than the visible area is spotlit from its top down to the tab bar.
    */
   const locate = useCallback(
-    async (target: TargetId, canScroll: boolean): Promise<TargetRect | null> => {
+    async (target: TargetId, scrollKey: TourScrollerKey | null): Promise<TargetRect | null> => {
       let rect: TargetRect | null = null;
       for (let attempt = 0; attempt < 3 && !rect; attempt++) {
         rect = await measureTarget(target);
@@ -198,19 +205,35 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
         r.y >= topLimit - 1 && r.y + Math.min(r.height, room) <= bottomLimit + 1;
 
       if (!fits(rect)) {
-        const scroller = canScroll ? getTourScroller() : null;
+        const scroller = scrollKey ? getTourScroller(scrollKey) : null;
         if (!scroller) return null;
         // A short card sits a little below the top; a tall one at the top.
         const wantY = rect.height < room * 0.6 ? topLimit + room * 0.12 : topLimit;
         scroller.scrollBy(rect.y - wantY);
         await sleep(420);
         rect = await measureTarget(target);
-        if (!rect || !fits(rect)) return null;
+        if (!rect) return null;
       }
-      return rect.height > room ? { ...rect, height: bottomLimit - rect.y } : rect;
+      // Spotlight the part that is in view. The last card on Home cannot scroll
+      // fully clear of the tab bar (the page ends a little short of it), and a
+      // tall card can be bigger than the view. Skipping those changed the
+      // "n of m" count mid-walkthrough; only skip if barely anything shows.
+      const top = Math.max(rect.y, topLimit);
+      const bottom = Math.min(rect.y + rect.height, bottomLimit);
+      if (bottom - top < MIN_VISIBLE) return null;
+      return { ...rect, y: top, height: bottom - top };
     },
     [topLimit, bottomLimit],
   );
+
+  /**
+   * After the walkthrough ends or is skipped: go to Profile, where the
+   * `replay_tour` tip points at "Replay app tour".
+   */
+  const router = useRouter();
+  const goToReplay = useCallback(() => {
+    setTimeout(() => router.navigate('/(tabs)/profile'), 250);
+  }, [router]);
 
   /** Show walkthrough step `from`, or the next one whose card is on screen. */
   const showStep = useCallback(
@@ -218,7 +241,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
       const token = ++run.current;
       if (activeRef.current) setMoving(true);
       for (let i = from; i < HOME_TOUR.length; i++) {
-        const rect = await locate(HOME_TOUR[i].target, true);
+        const rect = await locate(HOME_TOUR[i].target, 'home');
         if (token !== run.current) return;
         if (rect) {
           resumeStep.current = i;
@@ -233,12 +256,13 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
       if (token !== run.current) return;
       setMoving(false);
       setActive(null);
-      getTourScroller()?.scrollToTop();
+      getTourScroller('home')?.scrollToTop();
       resumeStep.current = 0;
       setState((prev) => withCompleted(prev, ['home_tour']));
       track('tour_hint_completed', { hint_id: 'home_tour' });
+      goToReplay();
     },
-    [locate, setState, track],
+    [locate, setState, track, goToReplay],
   );
 
   // ── Showing the candidate ─────────────────────────────────────────────────
@@ -271,7 +295,12 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (isPageHint(candidate)) {
-        const rect = await locate(PAGE_HINTS[candidate].target, false);
+        // The replay tip may sit below the fold on Profile; the others wait
+        // for a visit where their card is already in view.
+        const rect = await locate(
+          PAGE_HINTS[candidate].target,
+          candidate === 'replay_tour' ? 'profile' : null,
+        );
         if (cancelled) return;
         if (!rect) {
           // Below the fold: try again on the next visit.
@@ -312,9 +341,10 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setMoving(false);
     setActive(null);
     resumeStep.current = 0;
-    getTourScroller()?.scrollToTop();
+    getTourScroller('home')?.scrollToTop();
     setState((prev) => withCompleted(prev, ['welcome', 'home_tour']));
-  }, [setState, track]);
+    goToReplay();
+  }, [setState, track, goToReplay]);
 
   const gotIt = useCallback(
     (id: PageHintId) => {
@@ -337,7 +367,11 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setSessionPageHint(null);
     setMissingSteps(new Set());
     resumeStep.current = 0;
-    setState(() => ({ ...EMPTY_TOUR_STATE }));
+    // Keep the "replay lives here" tip seen: whoever replays already knows.
+    setState((prev) => ({
+      ...EMPTY_TOUR_STATE,
+      completed: prev.completed.includes('replay_tour') ? ['replay_tour'] : [],
+    }));
   }, [setState]);
 
   const tourLength = HOME_TOUR.length - missingSteps.size;

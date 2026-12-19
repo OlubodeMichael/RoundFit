@@ -19,11 +19,18 @@ import {
   Trash2,
   UserCog,
   Layers,
+  Lightbulb,
 } from 'lucide-react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { usePostHog } from 'posthog-react-native';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CheckinModal } from '@/components/checkin/CheckinModal';
@@ -43,6 +50,9 @@ import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { CYCLE_ENABLED } from '@/constants/features';
 import { TourTarget } from '@/components/tour/TourTarget';
+import { useToast } from '@/components/ui/Toast';
+import { useTour } from '@/context/tour-context';
+import { registerTourScroller } from '@/lib/tour/targets';
 
 const PRIVACY_URL = 'https://roundfit.co/privacy';
 const TERMS_URL   = 'https://roundfit.co/terms';
@@ -70,6 +80,37 @@ export default function ProfileScreen() {
   const themeLabel =
     preference === 'system' ? 'System' : preference === 'dark' ? 'Dark' : 'Light';
 
+  const tour = useTour();
+  const toast = useToast();
+
+  // Lets the tour scroll "Replay app tour" into view when it points at it.
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const onScrollForTour = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffset.current = e.nativeEvent.contentOffset.y;
+  }, []);
+  useEffect(() => {
+    registerTourScroller('profile', {
+      scrollBy: (dy) => {
+        const y = Math.max(scrollOffset.current + dy, 0);
+        scrollOffset.current = y;
+        scrollRef.current?.scrollTo({ y, animated: true });
+      },
+      scrollToTop: () => {
+        scrollOffset.current = 0;
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+      },
+    });
+    return () => registerTourScroller('profile', null);
+  }, []);
+  /** Restarts the welcome card and the Home walkthrough, then goes to Home so it starts. */
+  const replayTour = () => {
+    tour?.showTipsAgain();
+    posthog.capture('tour_replayed');
+    router.navigate('/(tabs)');
+    toast.success('Tour restarted', 'It will start on Home in a moment.');
+  };
+
   const handleSignOut = () => {
     posthog.capture('user_signed_out');
     posthog.reset();
@@ -79,6 +120,9 @@ export default function ProfileScreen() {
   return (
     <>
     <ScrollView
+      ref={scrollRef}
+      onScroll={onScrollForTour}
+      scrollEventThrottle={32}
       style={{ flex: 1, backgroundColor: P.bg }}
       contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom + 96 }}
@@ -138,6 +182,11 @@ export default function ProfileScreen() {
         <ProfileDivider P={P} />
         <ProfileRow P={P} icon={Sun} label="Theme" iconBg="#5856D6" value={themeLabel}
           onPress={() => router.push('/(tabs)/profile/theme')} />
+        <ProfileDivider P={P} />
+        <TourTarget id="profile_replay">
+          <ProfileRow P={P} icon={Lightbulb} label="Replay app tour" iconBg="#FF9500"
+            onPress={replayTour} />
+        </TourTarget>
       </ProfileGroup>
 
       {/* ── Support & Help ────────────────────────────────────────────── */}

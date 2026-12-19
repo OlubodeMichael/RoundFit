@@ -59,6 +59,9 @@ export function pickHint({ screen, state, sessionPageHint }: PickInputs): HintId
   const page = (id: PageHintId, on: TourScreen): boolean =>
     screen === on && !done(id) && (sessionPageHint === null || sessionPageHint === id);
 
+  // Right after the walkthrough ends or is skipped the app lands on Profile;
+  // point at "Replay app tour" before anything else there.
+  if (screen === 'profile' && !done('replay_tour')) return 'replay_tour';
   if (page('progress_trends', 'progress')) return 'progress_trends';
   if (page('profile_badges', 'profile')) return 'profile_badges';
   return null;

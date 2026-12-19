@@ -221,9 +221,15 @@ export function StepsWeekCard({
   const todayIdx = sameWeek ? (new Date().getDay() + 6) % 7 : -1;
   const isFutureWeek = weekStart(dayStr) > weekStart(todayStr);
 
-  // The server only has days the app synced; HealthKit has every day. Take the
-  // larger so a day the app was never opened on still shows its steps.
-  const steps = Math.max(data?.steps ?? 0, days[selIdx]?.steps ?? 0);
+  // Apple Health's deduplicated total is the truth. Today: the health context's
+  // live read. Other days: the week read from HealthKit, falling back to the
+  // server copy until it loads. Never take the max of the two: they can differ
+  // by a few steps and the number would jump between them.
+  const isTodaySel = dayStr === todayStr;
+  const hkDay = days[selIdx]?.steps;
+  const steps = isTodaySel
+    ? (data?.steps ?? hkDay ?? 0)
+    : (hkDay != null && days.length > 0 ? hkDay : (data?.steps ?? 0));
   const shown = useCountUp(steps, delay);
   const goalComplete = steps >= stepsGoal;
   const accent = stepsTone(P.isDark, goalComplete);
@@ -242,7 +248,7 @@ export function StepsWeekCard({
   const week = DAY_LETTERS.map((letter, i) => {
     const isSelected = i === selIdx;
     const daySteps = days[i]?.steps ?? 0;
-    return { letter, isSelected, steps: isSelected ? Math.max(daySteps, steps) : daySteps };
+    return { letter, isSelected, steps: isSelected ? steps : daySteps };
   });
   // Headroom above the goal so the goal line never sits on the top edge.
   const scaleMax = Math.max(stepsGoal * 1.15, ...week.map((d) => d.steps), 1);

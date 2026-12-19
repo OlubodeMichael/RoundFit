@@ -62,13 +62,16 @@ export interface TourScroller {
   scrollToTop: () => void;
 }
 
-let scroller: TourScroller | null = null;
+export type TourScrollerKey = 'home' | 'profile';
 
-/** The Home screen registers its ScrollView so the walkthrough can reach lower cards. */
-export function registerTourScroller(s: TourScroller | null) {
-  scroller = s;
+const scrollers = new Map<TourScrollerKey, TourScroller>();
+
+/** A screen registers its ScrollView so the tour can bring a target into view. */
+export function registerTourScroller(key: TourScrollerKey, s: TourScroller | null) {
+  if (s) scrollers.set(key, s);
+  else scrollers.delete(key);
 }
 
-export function getTourScroller(): TourScroller | null {
-  return scroller;
+export function getTourScroller(key: TourScrollerKey): TourScroller | null {
+  return scrollers.get(key) ?? null;
 }

@@ -15,11 +15,13 @@ Sections 4 (principle 2), 5 and 7 below are superseded by this section.
    record button (start a live workout) and the Log button. Home scrolls itself to each
    card. Cards that aren't there for this user (e.g. Readiness before any data) are
    skipped and left out of the count. Nothing underneath can be tapped during the walkthrough.
-3. **Page hints:** the first time Progress or Profile is opened, one card explains it
+3. **Ends on Profile:** when the walkthrough ends or is skipped (including Skip on the
+   welcome card), the app goes to Profile and a one-time tip spotlights "Replay app tour".
+4. **Page hints:** the first time Progress or Profile is opened, one card explains it
    (Got it / Skip tips). At most one per session.
 
-Everyone gets it, whatever the account age (no existing users yet). Profile > Help
-"Show tips again" and the dev "Reset tour" replay it all.
+Everyone gets it, whatever the account age (no existing users yet). Profile > Personalization >
+"Replay app tour" and the dev "Reset tour" replay it all.
 
 - **No library:** custom `react-native-svg` mask with a Reanimated cut-out.
   `react-native-spotlight-tour` was stale and needs a `react-dom` peer.

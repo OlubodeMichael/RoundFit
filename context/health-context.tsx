@@ -84,6 +84,8 @@ export interface HealthData {
 export interface SyncHealthInput {
   source: HealthSource;
   date?: string;
+  /** When Apple Health was read (ISO). Lets the server take a newer, lower total. */
+  read_at?: string;
   distance_unit?: string;
   active_calories?: number;
   resting_calories?: number;
@@ -210,13 +212,23 @@ function healthKitSummaryChanged(
   );
 }
 
-/** Daily cumulative metrics from HealthKit should never regress after sync. */
+/**
+ * Combines the server's saved row with what was just sent. For an Apple Health
+ * sync the fresh reading wins (its deduplicated total can drop slightly when
+ * Watch and iPhone samples reconcile; re-applying the saved max made Home's
+ * steps jump back and forth). A 0 never replaces a real value. Other sources
+ * keep the higher value so cumulative metrics never regress.
+ */
 function mergeCumulativeFromSyncInput(
   saved: HealthData,
   input: SyncHealthInput,
 ): HealthData {
-  const maxNum = (a: number, b: number | undefined): number =>
-    b !== undefined ? Math.max(a, b) : a;
+  const fromHealthKit = input.source === "healthkit";
+  const maxNum = (a: number, b: number | undefined): number => {
+    if (b === undefined) return a;
+    if (fromHealthKit && b > 0) return b;
+    return Math.max(a, b);
+  };
 
   return {
     ...saved,
@@ -230,19 +242,19 @@ function mergeCumulativeFromSyncInput(
     distance: maxNum(saved.distance, input.distance),
     active_minutes:
       input.active_minutes != null
-        ? Math.max(saved.active_minutes ?? 0, input.active_minutes)
+        ? maxNum(saved.active_minutes ?? 0, input.active_minutes)
         : saved.active_minutes,
     exercise_minutes:
       input.exercise_minutes != null
-        ? Math.max(saved.exercise_minutes ?? 0, input.exercise_minutes)
+        ? maxNum(saved.exercise_minutes ?? 0, input.exercise_minutes)
         : saved.exercise_minutes,
     stand_hours:
       input.stand_hours != null
-        ? Math.max(saved.stand_hours ?? 0, input.stand_hours)
+        ? maxNum(saved.stand_hours ?? 0, input.stand_hours)
         : saved.stand_hours,
     mindfulness_minutes:
       input.mindfulness_minutes != null
-        ? Math.max(saved.mindfulness_minutes ?? 0, input.mindfulness_minutes)
+        ? maxNum(saved.mindfulness_minutes ?? 0, input.mindfulness_minutes)
         : saved.mindfulness_minutes,
   };
 }
@@ -313,6 +325,7 @@ function toSyncInput(s: HealthKitSummary): SyncHealthInput {
   const input: SyncHealthInput = {
     source: "healthkit",
     date: getLocalDateString(),
+    read_at: new Date().toISOString(),
     steps: s.steps,
     active_calories: s.active_calories,
     resting_calories: s.resting_calories,
