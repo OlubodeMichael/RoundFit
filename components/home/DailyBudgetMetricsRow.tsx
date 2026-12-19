@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   StyleSheet,
@@ -8,10 +9,10 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { ComponentProps } from 'react';
 
 import type { ActivityCardPalette } from '@/components/home/ActivityCard';
-import { SectionHead } from '@/components/home/SectionHead';
 import { GradientCard } from '@/components/ui/GradientCard';
 import {
   getCardAccent,
@@ -21,6 +22,7 @@ import type { HealthData } from '@/context/health-context';
 import { useSteps } from '@/hooks/use-steps';
 import { useStepsTarget } from '@/hooks/use-steps-target';
 import { useUnits } from '@/hooks/use-units';
+import { getLocalDateString } from '@/utils/date';
 import {
   distanceUnitLabel,
   distanceValue,
@@ -43,6 +45,21 @@ export interface DailyBudgetMetricsRowProps {
   burned: number;
   /** Steps + distance metrics; null shows zeros until health data loads. */
   healthData?: HealthData | null;
+  /** "YYYY-MM-DD" of the day shown; defaults to today. */
+  date?: string;
+}
+
+/** Parses "YYYY-MM-DD" as a local date (not UTC). */
+function parseDay(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, (m ?? 1) - 1, d ?? 1);
+}
+
+/** "YYYY-MM-DD" of the Monday that starts the week containing `s`. */
+function weekStart(s: string): string {
+  const d = parseDay(s);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return getLocalDateString(d);
 }
 
 // Mirrors the Burn Coach target (context/burn-coach-context.tsx) so the ring
@@ -73,6 +90,7 @@ export function DailyBudgetMetricsRow({
   goal,
   burned,
   healthData = null,
+  date,
 }: DailyBudgetMetricsRowProps) {
   const isOver = eaten > goal;
   const burnGoal = burnGoalFor(eaten, goal);
@@ -80,9 +98,8 @@ export function DailyBudgetMetricsRow({
 
   return (
     <View>
-      <SectionHead title="Recent Activity" caption="Today at a glance" />
       <View style={s.grid}>
-      <StepsWeekCard P={P} delay={delay} data={healthData} />
+      <StepsWeekCard P={P} delay={delay} data={healthData} date={date} />
       <View style={s.gridRow}>
         <SegmentMetricCard
           P={P}
@@ -165,7 +182,12 @@ const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const BAR_AREA = 62;
 const BAR_MIN = 6;
 /** Bar label height + gap, so the goal line lines up with the bar slot. */
-const BAR_LABEL_SPACE = 19;
+const BAR_LABEL_SPACE = 26; // gap 5 + label 14 + gap 5 + today dot 4 - 2 overlap
+const BAR_W = 20;
+const BAR_GAP = 5;
+/** Distance between bar columns (bar width + gap). */
+const BAR_STEP = BAR_W + BAR_GAP;
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 function valueFont(isDark: boolean): string {
   return isDark ? 'BarlowCondensed_800ExtraBold' : 'BarlowCondensed_700Bold';
@@ -176,16 +198,32 @@ export function StepsWeekCard({
   P,
   delay,
   data,
+  date,
 }: {
   P: DailyBudgetMetricsPalette;
   delay: number;
+  /** Health record for the day shown (today's live data when it is today). */
   data: HealthData | null;
+  /** "YYYY-MM-DD" of the day shown; defaults to today. */
+  date?: string;
 }) {
   const stepsGoal = useStepsTarget();
   const { profileUnit } = useUnits();
-  const { days } = useSteps();
+  const todayStr = getLocalDateString();
+  const dayStr = date ?? todayStr;
+  const { days } = useSteps(dayStr);
 
-  const steps = data?.steps ?? 0;
+  // Selected day's slot in its Monday-first week, and today's slot if today is
+  // in the same week (-1 otherwise). Both come from the calendar, so they work
+  // before HealthKit answers.
+  const selIdx = (parseDay(dayStr).getDay() + 6) % 7;
+  const sameWeek = weekStart(dayStr) === weekStart(todayStr);
+  const todayIdx = sameWeek ? (new Date().getDay() + 6) % 7 : -1;
+  const isFutureWeek = weekStart(dayStr) > weekStart(todayStr);
+
+  // The server only has days the app synced; HealthKit has every day. Take the
+  // larger so a day the app was never opened on still shows its steps.
+  const steps = Math.max(data?.steps ?? 0, days[selIdx]?.steps ?? 0);
   const shown = useCountUp(steps, delay);
   const goalComplete = steps >= stepsGoal;
   const accent = stepsTone(P.isDark, goalComplete);
@@ -197,14 +235,15 @@ export function StepsWeekCard({
   );
   const toGo = Math.max(stepsGoal - steps, 0);
 
-  // Monday-first week; zeros until HealthKit answers. `useSteps` reads the week
-  // once on mount, so today's bar takes the live count (`data` is always today).
+  // Monday-first week; zeros until HealthKit answers. The selected day's bar
+  // takes the shown count, so it fills even before the week has loaded.
+  // Unselected days are neutral grey so the selected day's colour stands out.
+  const neutralBar = P.isDark ? 'rgba(235,235,245,0.28)' : 'rgba(60,60,67,0.22)';
   const week = DAY_LETTERS.map((letter, i) => {
-    const isToday = days[i]?.isToday ?? false;
+    const isSelected = i === selIdx;
     const daySteps = days[i]?.steps ?? 0;
-    return { letter, isToday, steps: isToday ? Math.max(daySteps, steps) : daySteps };
+    return { letter, isSelected, steps: isSelected ? Math.max(daySteps, steps) : daySteps };
   });
-  const todayIdx = week.findIndex((d) => d.isToday);
   // Headroom above the goal so the goal line never sits on the top edge.
   const scaleMax = Math.max(stepsGoal * 1.15, ...week.map((d) => d.steps), 1);
   const goalLineY = (stepsGoal / scaleMax) * BAR_AREA;
@@ -220,6 +259,29 @@ export function StepsWeekCard({
       useNativeDriver: false,
     }).start();
   }, [days, delay, grow]);
+
+  // Spotlight capsule slides to the selected day.
+  const spot = useRef(new Animated.Value(selIdx * BAR_STEP)).current;
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (cancelled) return;
+      if (reduce) {
+        spot.setValue(selIdx * BAR_STEP);
+        return;
+      }
+      Animated.spring(spot, {
+        toValue: selIdx * BAR_STEP,
+        damping: 18,
+        stiffness: 220,
+        mass: 0.8,
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selIdx, spot]);
 
   const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
 
@@ -268,13 +330,20 @@ export function StepsWeekCard({
         </View>
 
         <View style={s.bars} accessibilityLabel="Steps this week">
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              s.spotlight,
+              { backgroundColor: accent.iconSoft, transform: [{ translateX: spot }] },
+            ]}
+          />
           <View
             pointerEvents="none"
             style={[s.goalLine, { bottom: BAR_LABEL_SPACE + goalLineY, borderColor: P.textFaint }]}
           />
           {week.map((d, i) => {
             // Every day gets an empty track; only days with steps fill it.
-            const isFuture = todayIdx >= 0 && i > todayIdx;
+            const isFuture = isFutureWeek || (todayIdx >= 0 && i > todayIdx);
             const target =
               isFuture || d.steps <= 0
                 ? 0
@@ -284,21 +353,44 @@ export function StepsWeekCard({
               outputRange: [0, target],
             });
             return (
-              <View key={i} style={s.barCol}>
-                <View style={[s.barTrack, { backgroundColor: P.hair }]}>
-                  <Animated.View style={[s.bar, { height, backgroundColor: accent.iconBg }]} />
+              <View
+                key={i}
+                style={s.barCol}
+                accessible
+                accessibilityLabel={`${DAY_NAMES[i]}, ${d.steps.toLocaleString()} steps${d.isSelected ? ', selected' : ''}`}
+              >
+                <View style={[s.barTrack, { backgroundColor: d.isSelected ? 'transparent' : P.hair }]}>
+                  <Animated.View
+                    style={[
+                      s.bar,
+                      { height, backgroundColor: d.isSelected ? accent.iconBg : neutralBar },
+                    ]}
+                  >
+                    {d.isSelected ? (
+                      <LinearGradient
+                        colors={[`${accent.iconBg}B3`, accent.iconBg]}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    ) : null}
+                  </Animated.View>
                 </View>
                 <Text
                   style={[
                     s.barLabel,
                     {
-                      color: d.isToday ? P.text : P.textFaint,
-                      fontFamily: d.isToday ? 'Archivo_600SemiBold' : 'Archivo_500Medium',
+                      color: d.isSelected ? accent.iconBg : P.textFaint,
+                      fontFamily: d.isSelected ? 'Archivo_600SemiBold' : 'Archivo_500Medium',
                     },
                   ]}
                 >
                   {d.letter}
                 </Text>
+                <View
+                  style={[
+                    s.todayDot,
+                    { backgroundColor: i === todayIdx && !d.isSelected ? P.textFaint : 'transparent' },
+                  ]}
+                />
               </View>
             );
           })}
@@ -491,7 +583,7 @@ const s = StyleSheet.create({
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 5,
+    gap: BAR_GAP,
   },
   goalLine: {
     position: 'absolute',
@@ -507,7 +599,7 @@ const s = StyleSheet.create({
     gap: 5,
   },
   barTrack: {
-    width: 20,
+    width: BAR_W,
     height: BAR_AREA,
     borderRadius: 6,
     overflow: 'hidden',
@@ -516,6 +608,22 @@ const s = StyleSheet.create({
   bar: {
     width: '100%',
     borderRadius: 6,
+    overflow: 'hidden',
+  },
+  // Soft capsule behind the selected column (bar + letter + dot row).
+  spotlight: {
+    position: 'absolute',
+    left: -4,
+    top: -6,
+    bottom: -2,
+    width: BAR_W + 8,
+    borderRadius: 14,
+  },
+  todayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: -2,
   },
   barLabel: {
     fontSize: 11,

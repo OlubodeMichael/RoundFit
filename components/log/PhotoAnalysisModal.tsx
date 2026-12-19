@@ -46,6 +46,7 @@ import { MEAL_OPTIONS, guessMealLabel } from "@/components/log/MealLabelPicker";
 import { usePalette } from "@/lib/log-theme";
 import { SegmentedDial } from "@/components/home/SegmentedDial";
 import { useToast } from "@/components/ui/Toast";
+import { useRegisterOverlay } from '@/utils/overlay-registry';
 
 /**
  * Photo → AI nutrition estimate → review → log.
@@ -1040,6 +1041,7 @@ export function PhotoAnalysisModal({
   const { previewPhoto, addMeal, uploadMealPhoto, mealGoal, remaining } =
     useFood();
   const toast = useToast();
+  useRegisterOverlay(visible);
 
   const [status, setStatusRaw] = useState<Status>("analyzing");
   // The photo is tall while scanning, then eases shorter so the whole result

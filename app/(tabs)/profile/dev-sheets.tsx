@@ -36,6 +36,7 @@ import {
   Footprints,
   Medal,
   type LucideIcon,
+  Compass,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -77,6 +78,7 @@ import {
 } from '@/components/profile/profile-ui';
 import { useSettingsPalette } from '@/components/profile/settings-ui';
 import { AnnouncementModal } from '@/components/ui/AnnouncementModal';
+import { useTour } from '@/context/tour-context';
 import { WORKOUT_CATALOG_ENTRIES } from '@/config/workout-catalog';
 import { BADGE_CATALOGUE } from '@/constants/badges';
 import type { UserBadge } from '@/hooks/use-badges';
@@ -235,6 +237,7 @@ export default function DevSheetsScreen() {
     [library, category, search],
   );
 
+  const tour = useTour();
   const row = (key: SheetKey, icon: LucideIcon, label: string, iconBg: string, first = false) => (
     <View key={key}>
       {!first && <ProfileDivider P={P} />}
@@ -253,6 +256,19 @@ export default function DevSheetsScreen() {
         <Text style={[s.note, { color: P.dim }]}>
           Every sheet with sample data. Saving in profile sheets still writes to your real account.
         </Text>
+
+        <ProfileGroup P={P} title="App tour">
+          <ProfileRow
+            P={P}
+            icon={Compass}
+            label="Reset tour"
+            iconBg="#34C759"
+            onPress={() => {
+              tour?.devReset();
+              router.push('/(tabs)' as never);
+            }}
+          />
+        </ProfileGroup>
 
         <ProfileGroup P={P} title="Home">
           {row('burn', Flame, 'Burn activity picker', '#F97316', true)}

@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { GradientCard, getCardAccent } from '@/components/ui/GradientCard';
 import { useInsights } from '@/context/insights-context';
 import { useProAccess } from '@/hooks/use-pro-access';
+import { TourTarget } from "@/components/tour/TourTarget";
 
 export interface InsightCardPalette {
   card: string;
@@ -39,6 +40,7 @@ export function InsightCard({ P, delay = 0, onPress }: InsightCardProps) {
   const palette = { card: P.card, cardEdge: P.cardEdge, isDark: P.isDark };
 
   return (
+    <TourTarget id="home_insight">
     <GradientCard variant="insightGrey" palette={palette} corner="top-right" delay={delay}>
       <Pressable
         onPress={onPress}
@@ -79,6 +81,7 @@ export function InsightCard({ P, delay = 0, onPress }: InsightCardProps) {
         </View>
       </Pressable>
     </GradientCard>
+    </TourTarget>
   );
 }
 

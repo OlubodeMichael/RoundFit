@@ -42,6 +42,7 @@ import { useAvatarPhotoActions } from '@/hooks/use-avatar-photo-actions';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { CYCLE_ENABLED } from '@/constants/features';
+import { TourTarget } from '@/components/tour/TourTarget';
 
 const PRIVACY_URL = 'https://roundfit.co/privacy';
 const TERMS_URL   = 'https://roundfit.co/terms';
@@ -115,10 +116,12 @@ export default function ProfileScreen() {
       </ProfileGroup>
 
       {/* ── Achievements ──────────────────────────────────────────────── */}
-      <ProfileGroup P={P} title="Achievements">
-        <ProfileRow P={P} icon={Award} label="Badges" iconBg="#FF9F0A"
-          onPress={() => router.push('/(tabs)/profile/badges')} />
-      </ProfileGroup>
+      <TourTarget id="profile_badges">
+        <ProfileGroup P={P} title="Achievements">
+          <ProfileRow P={P} icon={Award} label="Badges" iconBg="#FF9F0A"
+            onPress={() => router.push('/(tabs)/profile/badges')} />
+        </ProfileGroup>
+      </TourTarget>
 
       {/* ── Tracking ──────────────────────────────────────────────────── */}
       {CYCLE_ENABLED && profile?.sex === 'female' && (

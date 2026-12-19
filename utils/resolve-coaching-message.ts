@@ -2,6 +2,7 @@ import type { DailyCoachingDecision } from '@/types/daily-coaching';
 import { buildPhrasingPrompt } from '@/utils/coaching-prompt';
 import { renderCoachingTemplate, coachingTitle } from '@/utils/coaching-template';
 import { PHRASING_SYSTEM_PROMPT } from '@/constants/coaching-prompt';
+import { stripEmDashes } from '@/utils/strip-em-dashes';
 
 export type CoachingMessageSource = 'apple_fm' | 'openai' | 'template';
 
@@ -29,6 +30,15 @@ export interface CoachingPhraser {
  * blank card — even fully offline on an ineligible device. Single response, no streaming.
  */
 export async function resolveCoachingMessage(
+  decision: DailyCoachingDecision,
+  phraser: CoachingPhraser,
+): Promise<CoachingMessage> {
+  const m = await resolveRaw(decision, phraser);
+  // Models sometimes add em dashes despite the prompt; RoundFit copy never has them.
+  return { ...m, title: stripEmDashes(m.title), message: stripEmDashes(m.message) };
+}
+
+async function resolveRaw(
   decision: DailyCoachingDecision,
   phraser: CoachingPhraser,
 ): Promise<CoachingMessage> {

@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModalGlassSurface } from '@/components/ui/ModalGlassSurface';
 import { MODAL_GLASS, modalGlassColors } from '@/components/ui/modal-glass-theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useRegisterOverlay } from '@/utils/overlay-registry';
 
 /**
  * Context that lets nested ScrollViews report their scroll position back to
@@ -134,6 +135,8 @@ export function AppModal({
   // `visible` flips to false leaves a frozen blurred snapshot over the whole app
   // on iOS (cleared only by the next touch), so we defer the unmount.
   const [mounted, setMounted] = useState(visible);
+  // Tells the app tour a sheet is up, so no hint shows over or under it.
+  useRegisterOverlay(mounted);
 
   useEffect(() => {
     if (!mounted) slideY.setValue(resolvedH);

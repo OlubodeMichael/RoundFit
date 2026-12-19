@@ -21,6 +21,7 @@ import { useWorkouts } from "@/context/workout-context";
 import { sumTodayWorkoutCalories } from "@/components/log/workout/workout-display";
 import { useDayLogs } from "@/hooks/use-day-logs";
 import { usePendingWorkoutImports } from "@/hooks/use-pending-workout-imports";
+import type { HealthData } from "@/context/health-context";
 import { useHealth } from "@/hooks/use-health";
 import { useNotificationInbox } from "@/hooks/use-notification-inbox";
 import { useProfile } from "@/hooks/use-profile";
@@ -35,6 +36,8 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
     Animated,
     Easing,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
     Platform,
     Pressable,
     RefreshControl,
@@ -45,6 +48,8 @@ import {
     View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TourTarget } from '@/components/tour/TourTarget';
+import { registerTourScroller } from '@/lib/tour/targets';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -489,10 +494,32 @@ export default function HomeScreen() {
   const P = usePalette();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+
+  // The app tour's walkthrough scrolls Home to bring lower cards into view.
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const onScrollForTour = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffset.current = e.nativeEvent.contentOffset.y;
+  }, []);
+  useEffect(() => {
+    registerTourScroller({
+      scrollBy: (dy) => {
+        const y = Math.max(scrollOffset.current + dy, 0);
+        scrollOffset.current = y;
+        scrollRef.current?.scrollTo({ y, animated: true });
+      },
+      scrollToTop: () => {
+        scrollOffset.current = 0;
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+      },
+    });
+    return () => registerTourScroller(null);
+  }, []);
+
   const { profile, avatarUrl, avatarLetter, firstName, refreshProfile, updateProfile } =
     useProfile();
   const { mealGoal, refreshLogs, fetchForDate: fetchMealsForDate } = useFood();
-  const { today: healthToday, refresh: refreshHealth } = useHealth();
+  const { today: healthToday, refresh: refreshHealth, fetchForDate: fetchHealthForDate } = useHealth();
   const { refresh: refreshSummary } = useSummary();
   const { ensureLoaded: ensureInsightsLoaded } = useInsights();
   const toast = useToast();
@@ -525,6 +552,26 @@ export default function HomeScreen() {
     refresh: refreshDayLogs,
   } = useDayLogs(dateStr);
   const pendingImports = usePendingWorkoutImports();
+
+  // Health record (steps, distance, active burn) for a past day. Today uses the
+  // live context value instead.
+  const [dayHealth, setDayHealth] = useState<HealthData | null>(null);
+  useEffect(() => {
+    if (isToday) return;
+    let cancelled = false;
+    setDayHealth(null);
+    fetchHealthForDate(dateStr)
+      .then((h) => {
+        if (!cancelled) setDayHealth(h);
+      })
+      .catch(() => {
+        if (!cancelled) setDayHealth(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dateStr, isToday, fetchHealthForDate]);
+  const shownHealth = isToday ? healthToday : dayHealth;
 
   const pendingForDate = useMemo(() => {
     const group = pendingImports.pendingGroups.find((g) => g.date === dateStr);
@@ -633,7 +680,11 @@ export default function HomeScreen() {
           pendingImports.refresh(),
         ]);
       } else {
-        await Promise.all([refreshDayLogs(), pendingImports.refresh()]);
+        await Promise.all([
+          refreshDayLogs(),
+          pendingImports.refresh(),
+          fetchHealthForDate(dateStr, true).then(setDayHealth).catch(() => {}),
+        ]);
       }
     } catch {
       toast.error("Could not refresh", "Please try again.");
@@ -652,7 +703,7 @@ export default function HomeScreen() {
   // resort — they under-report and make Net incomparable across days.
   const burnedToday = isToday
     ? (healthToday?.active_calories ?? 0)
-    : (dayCaloriesBurned ?? workoutCalsBurned);
+    : (dayCaloriesBurned ?? (dayHealth?.active_calories || null) ?? workoutCalsBurned);
 
   const isFemale = profile?.sex === "female";
 
@@ -674,6 +725,9 @@ export default function HomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: P.bg }}>
       <ScrollView
+        ref={scrollRef}
+        onScroll={onScrollForTour}
+        scrollEventThrottle={32}
         contentContainerStyle={{
           paddingTop: insets.top + 12,
           paddingBottom: insets.bottom + 96,
@@ -747,35 +801,43 @@ export default function HomeScreen() {
         {/* ── Content stack ───────────────────────────────────── */}
         <View style={styles.stack}>
           {CYCLE_ENABLED && isToday && isFemale && <CyclePhaseCard P={P} delay={60} />}
-          <CalorieBudgetCard
-            P={P as CalorieBudgetPalette}
-            delay={120}
-            eaten={totalCalories}
-            goal={mealGoal}
-            remaining={remaining}
-            macros={macros}
-            date={date}
-          />
-          <DailyBudgetMetricsRow
-            P={P}
-            delay={160}
-            eaten={totalCalories}
-            goal={mealGoal}
-            burned={burnedToday}
-            healthData={healthToday}
-          />
+          <TourTarget id="calorie_budget" enabled={isToday}>
+            <CalorieBudgetCard
+              P={P as CalorieBudgetPalette}
+              delay={120}
+              eaten={totalCalories}
+              goal={mealGoal}
+              remaining={remaining}
+              macros={macros}
+              date={date}
+            />
+          </TourTarget>
+          <TourTarget id="home_activity">
+            <DailyBudgetMetricsRow
+              P={P}
+              delay={160}
+              eaten={totalCalories}
+              goal={mealGoal}
+              burned={burnedToday}
+              healthData={shownHealth}
+              date={dateStr}
+            />
+          </TourTarget>
           {isToday && <CoachingCard delay={240} />}
           {isToday && <ReadinessWidget delay={260} returnTo="/(tabs)" />}
           {isToday && (
             <InsightCard P={P} delay={320} onPress={handleInsightPress} />
           )}
           {isToday && (
-            <HydrationCard
-              P={P}
-              delay={430}
-              onViewAll={() => router.push("/(tabs)/log/water")}
-            />
+            <TourTarget id="home_water">
+              <HydrationCard
+                P={P}
+                delay={430}
+                onViewAll={() => router.push("/(tabs)/log/water")}
+              />
+            </TourTarget>
           )}
+          <TourTarget id="home_meals" enabled={isToday}>
           <MealsCard
             P={P}
             delay={440}
@@ -786,6 +848,8 @@ export default function HomeScreen() {
               isToday ? () => router.replace("/(tabs)/log/food") : undefined
             }
           />
+          </TourTarget>
+          <TourTarget id="home_workouts" enabled={isToday}>
           <WorkoutCard
             P={P}
             delay={500}
@@ -799,6 +863,7 @@ export default function HomeScreen() {
               router.push(`/(tabs)/log/workout/healthkit/${uuid}`)
             }
           />
+          </TourTarget>
         </View>
       </ScrollView>
 

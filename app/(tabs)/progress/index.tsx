@@ -29,6 +29,7 @@ import {
   computeWeeklyProgress,
   type MetricDayInput,
 } from '@/utils/metric-targets';
+import { TourTarget } from '@/components/tour/TourTarget';
 
 function buildWeekDates(todayStr: string): string[] {
   // Monday-start, matching the getWeekStart() key used to fetch
@@ -221,13 +222,15 @@ export default function ProgressScreen() {
             delay={340}
           />
 
-          <ProgressWeightCard
-            entries={entries}
-            profileWeightKg={profile?.weightKg ?? null}
-            weightUnit={weightUnit}
-            toDisplayWeight={toDisplayWeight}
-            delay={400}
-          />
+          <TourTarget id="progress_weight">
+            <ProgressWeightCard
+              entries={entries}
+              profileWeightKg={profile?.weightKg ?? null}
+              weightUnit={weightUnit}
+              toDisplayWeight={toDisplayWeight}
+              delay={400}
+            />
+          </TourTarget>
 
           {MIRROR_ENABLED && <MirrorPromoCard P={P} delay={480} />}
         </View>

@@ -19,6 +19,8 @@ import type {
   DailyCoachingDecision,
 } from "@/types/daily-coaching";
 import type { CoachingMessageSource } from "@/utils/resolve-coaching-message";
+import { stripEmDashes } from "@/utils/strip-em-dashes";
+import { TourTarget } from "@/components/tour/TourTarget";
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"];
 type Palette = ReturnType<typeof usePalette>;
@@ -89,6 +91,9 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
   );
 
   if (!decision || !message || !accent) return null;
+  // Messages cached before em dashes were stripped at the source.
+  const title = stripEmDashes(message.title);
+  const body = stripEmDashes(message.message);
 
   const mascotAction = actionFromDirective(decision.directive);
   const focusIcon = FOCUS_ICON[decision.focus];
@@ -104,6 +109,7 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
 
   return (
     <>
+      <TourTarget id="home_coaching">
       <ListCard card={P.card} isDark={P.isDark} delay={delay}>
         <Pressable
           onPress={() => {
@@ -111,7 +117,7 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
             openWhy();
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Coach: ${message.title}. ${message.message}. Tap for why.`}
+          accessibilityLabel={`Coach: ${title}. ${body}. Tap for why.`}
           style={({ pressed }) => [s.body, pressed && { backgroundColor: c.track }]}
         >
           {/* Coach + today's call */}
@@ -127,7 +133,7 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
             <View style={s.headCopy}>
               <Text style={[s.eyebrow, { color: c.secondary }]}>Today&apos;s coach</Text>
               <Text style={[s.title, { color: c.label }]} numberOfLines={1}>
-                {message.title}
+                {title}
               </Text>
               <View style={s.chips}>
                 <View style={[s.chip, { backgroundColor: accent.soft }]}>
@@ -146,7 +152,7 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
           {/* The coach "speaking": message in a soft bubble */}
           <View style={[s.bubble, { backgroundColor: c.track }]}>
             <View style={[s.bubbleTail, { backgroundColor: c.track }]} />
-            <Text style={[s.message, { color: c.label }]}>{message.message}</Text>
+            <Text style={[s.message, { color: c.label }]}>{body}</Text>
           </View>
 
           <View style={s.whyRow}>
@@ -155,6 +161,7 @@ export function CoachingCard({ delay = 0 }: CoachingCardProps) {
           </View>
         </Pressable>
       </ListCard>
+      </TourTarget>
 
       <AppModal
         visible={whyOpen}

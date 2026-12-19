@@ -15,7 +15,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BadgeUnlockHost } from "@/components/badges/BadgeUnlockToast";
 import { BurnCoachRecordButton } from "@/components/home/BurnCoachRecordButton";
+import { useBurnCoach } from "@/context/burn-coach-context";
 import { CheckinModal } from "@/components/checkin/CheckinModal";
+import { TourOverlay } from "@/components/tour/TourOverlay";
+import { TourTarget } from "@/components/tour/TourTarget";
+import { TourProvider } from "@/context/tour-context";
+import type { TargetId } from "@/lib/tour/hints";
 import { useCheckin } from "@/hooks/use-checkin";
 import { usePalette } from "@/lib/log-theme";
 
@@ -52,6 +57,14 @@ const TABS: {
     { name: "profile",  icon: "person-outline",  iconActive: "person",  label: "Profile"  },
 ];
 
+/** Tour spotlight id for each tab button (components/tour). */
+const TAB_TARGETS: Record<string, TargetId> = {
+    index:    "tab_home",
+    insights: "insights_tab",
+    progress: "tab_progress",
+    profile:  "tab_profile",
+};
+
 const PROFILE_SUB_SCREENS = [
     "you", "health", "preferences", "theme", "security", "account",
     "cycle", "wearable", "notifications", "subscription", "paywall", "help",
@@ -82,6 +95,8 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const P        = usePalette();
     const insets   = useSafeAreaInsets();
     const { tab, screen } = readTabSegments(useSegments());
+    const { isRecording } = useBurnCoach();
+    const onHome = state.routes[state.index]?.name === "index";
 
     if (shouldHideTabBar(tab, screen)) return null;
 
@@ -142,17 +157,23 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                             onPress={() => go(route.key, route.name, focused)}
                             activeOpacity={0.65}
                         >
-                            <Ionicons
-                                name={iconName}
-                                size={focused ? TAB_ICON_FOCUSED : TAB_ICON}
-                                color={color}
-                            />
-                            <Text style={[s.tabLabel, { color }]}>{cfg.label}</Text>
-                            {focused ? (
-                                <View style={[s.activeDot, { backgroundColor: activeColor }]} />
-                            ) : (
-                                <View style={s.activeDotPlaceholder} />
-                            )}
+                            <TourTarget
+                                id={TAB_TARGETS[cfg.name] ?? "tab_home"}
+                                style={s.tabInner}
+                                enabled={cfg.name in TAB_TARGETS}
+                            >
+                                <Ionicons
+                                    name={iconName}
+                                    size={focused ? TAB_ICON_FOCUSED : TAB_ICON}
+                                    color={color}
+                                />
+                                <Text style={[s.tabLabel, { color }]}>{cfg.label}</Text>
+                                {focused ? (
+                                    <View style={[s.activeDot, { backgroundColor: activeColor }]} />
+                                ) : (
+                                    <View style={s.activeDotPlaceholder} />
+                                )}
+                            </TourTarget>
                         </TouchableOpacity>
                     );
                 })}
@@ -170,6 +191,7 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                         onPress={() => go(route.key, route.name, focused)}
                         activeOpacity={0.85}
                     >
+                        <TourTarget id="log_fab">
                         <View
                             style={[
                                 s.fab,
@@ -184,17 +206,23 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                         >
                             <Ionicons name={cfg.iconActive} size={26} color="#fff" />
                         </View>
+                        </TourTarget>
                     </TouchableOpacity>
                 );
             })}
 
-            {/* Burn coach record button — floats above the Log button */}
-            <View
-                style={[s.recordWrap, { bottom: insets.bottom + FAB_TOP + REC_GAP }]}
-                pointerEvents="box-none"
-            >
-                <BurnCoachRecordButton />
-            </View>
+            {/* Burn coach record button, above the Log button. Home only, but it
+                stays on every tab during a live workout since it is the stop control. */}
+            {(onHome || isRecording) && (
+                <View
+                    style={[s.recordWrap, { bottom: insets.bottom + FAB_TOP + REC_GAP }]}
+                    pointerEvents="box-none"
+                >
+                    <TourTarget id="burn_record">
+                        <BurnCoachRecordButton />
+                    </TourTarget>
+                </View>
+            )}
         </View>
     );
 }
@@ -210,7 +238,7 @@ function CheckinGate() {
 // ── Layout ────────────────────────────────────────────────────────────────────
 export default function TabLayout() {
     return (
-        <>
+        <TourProvider>
             <Tabs
                 tabBar={(props) => <CustomTabBar {...props} />}
                 screenOptions={{ headerShown: false }}
@@ -223,7 +251,9 @@ export default function TabLayout() {
             </Tabs>
             <CheckinGate />
             <BadgeUnlockHost />
-        </>
+            {/* Last, so the spotlight sits above the screens and the tab bar. */}
+            <TourOverlay />
+        </TourProvider>
     );
 }
 
@@ -258,6 +288,12 @@ const s = StyleSheet.create({
         height:         PILL_H,
         gap:            2,
         paddingTop:     2,
+    },
+
+    tabInner: {
+        alignItems: "center",
+        justifyContent: "center",
+        gap:        2,
     },
 
     tabLabel: {

@@ -1,6 +1,38 @@
 # App Tour / Coach Marks Plan
 
-Status: planned, not started. Target: v1.1 (design release).
+Status: **Phases 0 to 2 built (2026-12-18), not yet tried on a device.** Target: v1.1 (design release).
+
+## 0. Build notes (what was built, 2026-12-18)
+
+**Redesigned at the user's request: a guided walkthrough with Next, not tap-to-do.**
+Sections 4 (principle 2), 5 and 7 below are superseded by this section.
+
+1. **Welcome card** (first Home view): "Welcome to RoundFit", **Show me around** / Skip.
+2. **Home walkthrough** (`HOME_TOUR` in `lib/tour/hints.ts`), paged with **Next** and a
+   "3 of 11" counter. A spotlight glides over each part of Home and the mascot says what it
+   is for: calorie budget, today's activity, today's focus, readiness, daily insight,
+   water, meals, workouts. Then each tab (Home, Insights, Progress, Profile), the red
+   record button (start a live workout) and the Log button. Home scrolls itself to each
+   card. Cards that aren't there for this user (e.g. Readiness before any data) are
+   skipped and left out of the count. Nothing underneath can be tapped during the walkthrough.
+3. **Page hints:** the first time Progress or Profile is opened, one card explains it
+   (Got it / Skip tips). At most one per session.
+
+Everyone gets it, whatever the account age (no existing users yet). Profile > Help
+"Show tips again" and the dev "Reset tour" replay it all.
+
+- **No library:** custom `react-native-svg` mask with a Reanimated cut-out.
+  `react-native-spotlight-tour` was stale and needs a `react-dom` peer.
+- **Files:** `lib/tour/{hints,select,tour-store,targets}.ts`, `context/tour-context.tsx`,
+  `components/tour/{TourOverlay,MascotTooltip,WelcomeIntro,TourTarget}.tsx`,
+  `utils/overlay-registry.ts`. Rules tested in `__tests__/tour-select.test.ts`.
+- **Never over a popup:** `useRegisterOverlay` (AppModal, badge review, announcement,
+  photo analysis, food camera). A popup mid-walkthrough pauses it, and it resumes at the same step.
+- **Events:** `tour_hint_shown`, `tour_step_shown` (step, target), `tour_hint_completed`,
+  `tour_skipped` (step), `tour_skipped_all`.
+- **Ship in a native build, not an OTA:** it runs in the first session, which an OTA
+  can't reach on a new install.
+- Dev: Profile > Sheet gallery > App tour > Reset tour.
 
 ## 1. Problem
 
@@ -58,7 +90,7 @@ an overlay.
 
 | # | Screen | Target | Trigger | Copy (draft) | Completes when |
 |---|---|---|---|---|---|
-| H1 | Home | Mascot welcome (no target, centred card) | First Home view after onboarding, ~600ms after the cards finish animating in | "You're all set! Let's log your first meal together." Primary: **"Let's go"**. Secondary text link: "I'll explore on my own" | "Let's go" starts H2. "Explore" ends the chain (per-tab hints stay on) |
+| H1 | Home | Welcome intro (no target, centred card, 4 pages with **Next**) | First Home view after onboarding, ~600ms after the cards finish animating in | "Welcome to RoundFit", then 3 intro steps: Log in seconds, Know where you stand, See what works (copy in `WELCOME_STEPS`, `lib/tour/hints.ts`). Last page: **"Log my first meal"** and "I'll explore on my own". "Skip" on the earlier pages | "Log my first meal" starts H2. "Skip" / "Explore" ends the chain (per-tab hints stay on) |
 | H2 | Tab bar | Log FAB | Straight after H1; or on next session start if the chain was interrupted and no food is logged yet | "Everything you track starts here. Tap it." | User taps the FAB |
 | H3 | Log hub | Food card | Chained from H2 | "Tap Food to add a meal." | User taps Food |
 | H4 | Food log | Photo / scan entry | Chained from H3 | "Snap your plate and I'll do the maths. Barcode and typing work too." | User picks any entry mode, or dismisses |
@@ -123,7 +155,7 @@ A hint may show only if **all** of these hold:
 
 Add "Reset tour" and "Force hint ▸" entries to `app/(tabs)/profile/dev-sheets.tsx`.
 
-## 7. Existing users
+## 7. Existing users (superseded: everyone gets the full tour, see §0)
 
 v1.0 users already know the app. Rules:
 - Accounts created **before the v1.1 release** see only the standalone hints for

@@ -38,6 +38,7 @@ import { FoodLogCaloriesCard } from '@/components/log/food/FoodLogCaloriesCard';
 import * as Haptics from 'expo-haptics';
 import { DayNavigator, usePalette, type Palette } from '@/lib/log-theme';
 import { useProAccess } from '@/hooks/use-pro-access';
+import { useRegisterOverlay } from '@/utils/overlay-registry';
 
 type CameraMode = 'photo' | 'scan';
 type CameraRefLike = {
@@ -238,6 +239,7 @@ export default function FoodLogScreen() {
   const scanLoopRef  = useRef<Animated.CompositeAnimation | null>(null);
 
   const [cameraMode, setCameraMode]       = useState<CameraMode | null>(null);
+  useRegisterOverlay(cameraMode !== null);
 
   // Photo analysis, barcode scanning and food search are Pro. Manual entry is
   // not, so food logging stays usable on the free tier.

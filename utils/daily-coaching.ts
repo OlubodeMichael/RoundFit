@@ -62,7 +62,7 @@ function gapAction(gap: NutritionGap): string {
 }
 
 function hydrationNudge(pct: number): string {
-  return `Water's been light — you're at ${pct}% of today's goal, so keep a bottle handy.`;
+  return `Water's been light. You're at ${pct}% of today's goal, so keep a bottle handy.`;
 }
 
 // ── Cold start ───────────────────────────────────────────────────────────────
@@ -73,7 +73,7 @@ function coldStartDecision(input: DailyCoachingInput): DailyCoachingDecision {
     directive: 'light',
     safety_override: false,
     primary_reason:
-      "Welcome — let's start easy while your coach learns your patterns. Log your meals and a check-in today so tomorrow's plan is truly yours.",
+      "Welcome! Let's start easy while your coach learns your patterns. Log your meals and a check-in today so tomorrow's plan is truly yours.",
     duration_text: dur.text,
     secondary_action: null,
     habit_nudge: null,
@@ -213,7 +213,7 @@ function buildDirectiveReason(
   }
   if (kind === 'illness_light') {
     return duration
-      ? `One of your recovery signals is running high, so keep today light — an easy ${duration} is plenty.`
+      ? `One of your recovery signals is running high, so keep today light. An easy ${duration} is plenty.`
       : `One of your recovery signals is running high, so keep today light and gentle.`;
   }
 
@@ -227,6 +227,6 @@ function buildDirectiveReason(
     case 'moderate':
       return `You're in a solid spot today, good for a moderate session of about ${duration}.`;
     case 'train_hard':
-      return `You're primed today, so make it count with a hard ${duration} session.`;
+      return `You're primed today, so make it count with a hard session of ${duration}.`;
   }
 }

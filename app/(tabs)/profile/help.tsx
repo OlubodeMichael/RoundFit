@@ -16,6 +16,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CYCLE_ENABLED } from '@/constants/features';
+import { useToast } from '@/components/ui/Toast';
+import { useTour } from '@/context/tour-context';
 import { useTheme } from '@/hooks/use-theme';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -111,6 +113,13 @@ export default function HelpScreen() {
   const router = useRouter();
 
   const [expanded, setExpanded] = useState<number | null>(null);
+  const tour   = useTour();
+  const toast  = useToast();
+
+  function showTipsAgain() {
+    tour?.showTipsAgain();
+    toast.success('Tips are back on', "You'll see them as you move around the app.");
+  }
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
@@ -169,6 +178,20 @@ export default function HelpScreen() {
             />
           </View>
         ))}
+      </View>
+
+      {/* ── Tips ───────────────────────────────────────────────────── */}
+      <SectionLabel label="Tips" P={P} />
+      <View style={[s.card, { backgroundColor: P.card, borderColor: P.edge, marginHorizontal: 20 }]}>
+        <LinkRow
+          icon="bulb"
+          iconBg="#FF9F0A"
+          label="Show tips again"
+          sub="Bring back the in-app hints"
+          onPress={showTipsAgain}
+          P={P}
+          last
+        />
       </View>
 
       {/* ── Contact ────────────────────────────────────────────────── */}

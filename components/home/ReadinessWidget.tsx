@@ -15,6 +15,7 @@ import { useRecovery } from "@/hooks/use-recovery";
 import { usePalette } from "@/lib/log-theme";
 import { formatSleepDuration } from "@/utils/sleep-quality";
 import type { ReadinessFactor } from "@/types/readiness";
+import { TourTarget } from "@/components/tour/TourTarget";
 
 const G = 80;
 const GC = G / 2;
@@ -159,6 +160,7 @@ export function ReadinessWidget({
   const tipPt = fillDeg > 1 ? degXY(GAS + fillDeg) : null;
 
   return (
+    <TourTarget id="home_readiness">
     <GradientCard
       variant="readiness"
       palette={palette}
@@ -268,6 +270,7 @@ export function ReadinessWidget({
         </View>
       </Pressable>
     </GradientCard>
+    </TourTarget>
   );
 }
 

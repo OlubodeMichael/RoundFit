@@ -15,6 +15,7 @@ import type { ComponentProps } from 'react';
 import { SheetButton, sheetColors } from '@/components/ui/sheet-kit';
 import { MODAL_GLASS, modalGlassColors } from '@/components/ui/modal-glass-theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useRegisterOverlay } from '@/utils/overlay-registry';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -57,6 +58,7 @@ export function AnnouncementModal({
   // `visible` flips to false leaves a frozen blurred snapshot over the whole app
   // on iOS (cleared only by the next touch), so we defer the unmount.
   const [mounted, setMounted] = useState(visible);
+  useRegisterOverlay(mounted);
 
   useEffect(() => {
     if (visible) {

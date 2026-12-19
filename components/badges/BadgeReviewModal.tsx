@@ -21,6 +21,7 @@ import { SheetButton, sheetColors } from '@/components/ui/sheet-kit';
 import { BADGE_CATEGORY_LABELS } from '@/constants/badges';
 import { useTheme } from '@/hooks/use-theme';
 import type { UserBadge } from '@/hooks/use-badges';
+import { useRegisterOverlay } from '@/utils/overlay-registry';
 
 const REVIEW_ART_SIZE = 200;
 const BADGE_EASE_IN_MS = 680;
@@ -60,6 +61,7 @@ export function BadgeReviewModal({
   // `visible` flips to false leaves a frozen blurred snapshot over the whole app
   // on iOS (cleared only by the next touch), so we defer the unmount.
   const [mounted, setMounted] = useState(visible);
+  useRegisterOverlay(mounted);
 
   useEffect(() => {
     if (visible) {

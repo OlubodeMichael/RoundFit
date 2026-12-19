@@ -1,52 +1,32 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
+  Animated,
   Image,
   Modal,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
+import RAnimated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppModal } from '@/components/ui/AppModal';
-import { useTheme } from '@/hooks/use-theme';
+import { useToast } from '@/components/ui/Toast';
+import { usePalette } from '@/lib/log-theme';
 import {
   deleteAvatar,
   pickAndUploadAvatar,
   takeAndUploadAvatar,
 } from '@/utils/avatar';
-
-// ── Palette ──────────────────────────────────────────────────────────────────
-
-function usePalette() {
-  const { isDark } = useTheme();
-  return isDark
-    ? {
-        card:   '#1C1D23',
-        sunken: '#0E0F13',
-        edge:   'rgba(255,255,255,0.08)',
-        hair:   'rgba(255,255,255,0.06)',
-        text:   '#F4F4F5',
-        dim:    '#909096',
-        faint:  '#505058',
-        accent: '#F97316',
-      }
-    : {
-        card:   '#FFFFFF',
-        sunken: '#F7F7F9',
-        edge:   'rgba(0,0,0,0.06)',
-        hair:   'rgba(0,0,0,0.05)',
-        text:   '#09090B',
-        dim:    '#6B7280',
-        faint:  '#C0C0C8',
-        accent: '#F97316',
-      };
-}
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
 
@@ -59,20 +39,19 @@ export interface UseAvatarPhotoActionsOptions {
 }
 
 export interface UseAvatarPhotoActions {
-  /** Opens the avatar options sheet (AppModal, opens to the middle). */
+  /** Opens the profile photo sheet. */
   present:   () => void;
   /** True while an upload/remove is in flight (drive the avatar spinner). */
   uploading: boolean;
-  /** Render once in the tree: the options modal + full-screen viewer. */
+  /** Render once in the tree: the sheet + full-screen viewer. */
   overlay:   ReactNode;
 }
 
 /**
- * Avatar photo actions — Choose from Library / Take Photo / View / Remove.
- *
- * Presented in the `AppModal` bottom sheet (opens to the middle) with a grouped
- * list of options. Shared by the home header avatar and the profile screen so
- * both behave identically.
+ * Profile photo sheet, docked to the bottom edge and styled like the weigh-in
+ * sheet: grey label, large name, black "Choose from library" pill, grey "Take
+ * photo" pill, and Remove (with confirmation) when a photo exists. Shared by
+ * the Home header avatar and the Profile screen.
  */
 export function useAvatarPhotoActions({
   avatarUrl,
@@ -81,6 +60,7 @@ export function useAvatarPhotoActions({
   onUpdated,
 }: UseAvatarPhotoActionsOptions): UseAvatarPhotoActions {
   const P = usePalette();
+  const toast = useToast();
   const insets = useSafeAreaInsets();
   const [uploading, setUploading] = useState(false);
   const [viewing,   setViewing]   = useState(false);
@@ -94,29 +74,39 @@ export function useAvatarPhotoActions({
       const url = await upload();
       if (!url) return; // user cancelled
       onUpdated(url);
+      toast.success('Profile photo updated');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       Alert.alert('Could not upload photo', msg || 'Please try again.');
     } finally {
       setUploading(false);
     }
-  }, [onUpdated]);
+  }, [onUpdated, toast]);
 
   const removePhoto = useCallback(async () => {
     try {
       setUploading(true);
       await deleteAvatar();
-      onUpdated(null); // optimistic — clears UI immediately
+      onUpdated(null); // optimistic: clears the UI immediately
+      toast.success('Profile photo removed');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       Alert.alert('Could not remove photo', msg || 'Please try again.');
     } finally {
       setUploading(false);
     }
-  }, [onUpdated]);
+  }, [onUpdated, toast]);
 
-  // Close the sheet first, then run (so the picker / viewer isn't covered).
+  const confirmRemove = useCallback(() => {
+    Alert.alert('Remove profile photo?', 'Your initial will show instead.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => void removePhoto() },
+    ]);
+  }, [removePhoto]);
+
+  // Close the sheet first, then run, so the picker / viewer isn't covered.
   const closeThen = useCallback((fn: () => void) => {
+    void Haptics.selectionAsync();
     setSheetOpen(false);
     setTimeout(fn, 280);
   }, []);
@@ -126,99 +116,128 @@ export function useAvatarPhotoActions({
     setSheetOpen(true);
   }, [uploading]);
 
-  // Shared body — avatar preview + grouped action rows.
+  const hasPhoto = !!avatarUrl;
+
+  // Same plain iOS colours as the weigh-in sheet (components/weight/WeighInSheet).
+  const C = P.isDark
+    ? {
+        bg: '#1C1C1E',
+        label: '#FFFFFF',
+        secondary: 'rgba(235,235,245,0.6)',
+        track: '#2C2C2E',
+        ring: 'rgba(255,255,255,0.14)',
+        btn: '#FFFFFF',
+        btnText: '#000000',
+        danger: '#FF453A',
+        dangerSoft: 'rgba(255,69,58,0.14)',
+      }
+    : {
+        bg: '#FFFFFF',
+        label: '#000000',
+        secondary: 'rgba(60,60,67,0.6)',
+        track: '#F2F2F7',
+        ring: 'rgba(0,0,0,0.08)',
+        btn: '#000000',
+        btnText: '#FFFFFF',
+        danger: '#FF3B30',
+        dangerSoft: 'rgba(255,59,48,0.08)',
+      };
+
+  const viewPhoto = () => closeThen(() => setViewing(true));
+
   const body = (
-    <>
-      <View style={{ alignItems: 'center', paddingTop: 2, paddingBottom: 22 }}>
-        <View style={[s.sheetAvatar, { borderColor: P.hair }]}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={s.sheetAvatarImg} resizeMode="cover" />
-          ) : (
-            <LinearGradient
-              colors={['#FB923C', '#F97316', '#EA580C']}
-              start={{ x: 0.1, y: 0 }}
-              end={{ x: 0.9, y: 1 }}
-              style={s.sheetAvatarGradient}
-            >
-              <Text style={s.sheetAvatarLetter}>{avatarLetter}</Text>
-            </LinearGradient>
-          )}
-        </View>
-        {!!name && <Text style={[s.sheetName, { color: P.text }]}>{name}</Text>}
-        <Text style={[s.sheetSub, { color: P.dim }]}>Profile photo</Text>
-      </View>
+    <View style={s.body}>
+      <Reveal index={0}>
+        <Text style={[s.eyebrow, { color: C.secondary }]}>Profile photo</Text>
+      </Reveal>
 
-      <View style={{ paddingHorizontal: 16, gap: 10 }}>
-        <View style={[s.sheetGroup, { backgroundColor: P.card, borderColor: P.edge }]}>
-          <TouchableOpacity
-            style={s.sheetGroupRow}
-            onPress={() => closeThen(() => runUpload(pickAndUploadAvatar))}
-            activeOpacity={0.6}
-          >
-            <View style={[s.sheetGroupIcon, { backgroundColor: P.sunken }]}>
-              <Ionicons name="image-outline" size={18} color={P.accent} />
-            </View>
-            <Text style={[s.sheetGroupLabel, { color: P.text }]}>Choose from Library</Text>
-            <Ionicons name="chevron-forward" size={14} color={P.faint} />
-          </TouchableOpacity>
-
-          <View style={[s.sheetGroupDivider, { backgroundColor: P.hair }]} />
-
-          <TouchableOpacity
-            style={s.sheetGroupRow}
-            onPress={() => closeThen(() => runUpload(takeAndUploadAvatar))}
-            activeOpacity={0.6}
-          >
-            <View style={[s.sheetGroupIcon, { backgroundColor: P.sunken }]}>
-              <Ionicons name="camera-outline" size={18} color={P.accent} />
-            </View>
-            <Text style={[s.sheetGroupLabel, { color: P.text }]}>Take Photo</Text>
-            <Ionicons name="chevron-forward" size={14} color={P.faint} />
-          </TouchableOpacity>
-
-          {avatarUrl && (
-            <>
-              <View style={[s.sheetGroupDivider, { backgroundColor: P.hair }]} />
-              <TouchableOpacity
-                style={s.sheetGroupRow}
-                onPress={() => closeThen(() => setViewing(true))}
-                activeOpacity={0.6}
-              >
-                <View style={[s.sheetGroupIcon, { backgroundColor: P.sunken }]}>
-                  <Ionicons name="eye-outline" size={18} color={P.dim} />
-                </View>
-                <Text style={[s.sheetGroupLabel, { color: P.text }]}>View Photo</Text>
-                <Ionicons name="chevron-forward" size={14} color={P.faint} />
-              </TouchableOpacity>
-            </>
-          )}
-        </View>
-
-        {avatarUrl && (
-          <View style={[s.sheetGroup, { backgroundColor: P.card, borderColor: P.edge }]}>
-            <TouchableOpacity
-              style={s.sheetGroupRow}
-              onPress={() => closeThen(removePhoto)}
-              activeOpacity={0.6}
-            >
-              <View style={[s.sheetGroupIcon, { backgroundColor: 'rgba(239,68,68,0.08)' }]}>
-                <Ionicons name="trash-outline" size={18} color="#EF4444" />
+      {/* Avatar + name, left-aligned like the weigh-in value */}
+      <Reveal index={1} style={s.identity}>
+        <Pressable
+          onPress={hasPhoto ? viewPhoto : () => closeThen(() => void runUpload(pickAndUploadAvatar))}
+          accessibilityRole="button"
+          accessibilityLabel={hasPhoto ? 'View photo' : 'Add a photo'}
+        >
+          {({ pressed }) => (
+            <View style={[s.ring, { borderColor: C.ring, opacity: pressed ? 0.85 : 1 }]}>
+              {hasPhoto ? (
+                <Image source={{ uri: avatarUrl }} style={s.avatar} resizeMode="cover" />
+              ) : (
+                <LinearGradient
+                  colors={['#FB923C', '#F97316', '#EA580C']}
+                  start={{ x: 0.1, y: 0 }}
+                  end={{ x: 0.9, y: 1 }}
+                  style={[s.avatar, s.center]}
+                >
+                  <Text style={s.letter}>{avatarLetter}</Text>
+                </LinearGradient>
+              )}
+              <View style={[s.badge, { backgroundColor: C.btn, borderColor: C.bg }]}>
+                <Ionicons name={hasPhoto ? 'expand' : 'add'} size={hasPhoto ? 11 : 14} color={C.btnText} />
               </View>
-              <Text style={[s.sheetGroupLabel, { color: '#EF4444' }]}>Remove Photo</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
-    </>
+            </View>
+          )}
+        </Pressable>
+
+        <View style={s.identityText}>
+          <Text
+            style={[s.name, { color: C.label }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+          >
+            {name || 'You'}
+          </Text>
+          <Text style={[s.caption, { color: C.secondary }]}>
+            {hasPhoto ? 'Tap your photo to see it full size' : 'Add a face to your profile'}
+          </Text>
+        </View>
+      </Reveal>
+
+      {/* One primary action, one secondary */}
+      <Reveal index={2} style={s.actions}>
+        <PressScale
+          onPress={() => closeThen(() => void runUpload(pickAndUploadAvatar))}
+          label="Choose from library"
+          style={[s.cta, { backgroundColor: C.btn }]}
+        >
+          <Ionicons name="images" size={18} color={C.btnText} />
+          <Text style={[s.ctaText, { color: C.btnText }]}>Choose from library</Text>
+        </PressScale>
+
+        <PressScale
+          onPress={() => closeThen(() => void runUpload(takeAndUploadAvatar))}
+          label="Take photo"
+          style={[s.cta, { backgroundColor: C.track }]}
+        >
+          <Ionicons name="camera" size={18} color={C.label} />
+          <Text style={[s.ctaText, { color: C.label }]}>Take photo</Text>
+        </PressScale>
+      </Reveal>
+
+      {/* Destructive, set apart and quieter */}
+      {hasPhoto && (
+        <Reveal index={3}>
+          <PressScale
+            onPress={() => closeThen(confirmRemove)}
+            label="Remove photo"
+            style={[s.remove, { backgroundColor: C.dangerSoft }]}
+          >
+            <Ionicons name="trash-outline" size={16} color={C.danger} />
+            <Text style={[s.removeText, { color: C.danger }]}>Remove photo</Text>
+          </PressScale>
+        </Reveal>
+      )}
+    </View>
   );
 
   const overlay = (
     <>
-      <AppModal visible={sheetOpen} onClose={close} sheetHeight={avatarUrl ? 0.54 : 0.42}>
+      <AppModal visible={sheetOpen} onClose={close} sheetHeight="auto" docked>
         {body}
       </AppModal>
 
-      {/* Full-screen viewer (both platforms) */}
+      {/* Full-screen viewer */}
       <Modal
         visible={viewing}
         transparent
@@ -228,7 +247,13 @@ export function useAvatarPhotoActions({
       >
         <StatusBar hidden />
         <View style={s.viewerBg}>
-          <TouchableOpacity style={[s.viewerClose, { top: insets.top + 12 }]} onPress={() => setViewing(false)} hitSlop={12}>
+          <TouchableOpacity
+            style={[s.viewerClose, { top: insets.top + 12 }]}
+            onPress={() => setViewing(false)}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Close photo"
+          >
             <View style={s.viewerCloseCircle}>
               <Ionicons name="close" size={20} color="#FFF" />
             </View>
@@ -244,46 +269,130 @@ export function useAvatarPhotoActions({
   return { present, uploading, overlay };
 }
 
+// ── Pieces ───────────────────────────────────────────────────────────────────
+
+/** Rows fade up one after another (40ms apart) as the sheet opens. Reduce Motion skips it. */
+function Reveal({
+  index,
+  style,
+  children,
+}: {
+  index: number;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  return (
+    <RAnimated.View
+      entering={FadeInDown.duration(320).delay(80 + index * 40).reduceMotion(ReduceMotion.System)}
+      style={style}
+    >
+      {children}
+    </RAnimated.View>
+  );
+}
+
+/** Pill button that springs down on press and back on release. */
+function PressScale({
+  onPress,
+  label,
+  style,
+  children,
+}: {
+  onPress: () => void;
+  label: string;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const to = (v: number) =>
+    Animated.spring(scale, {
+      toValue: v,
+      damping: 18,
+      stiffness: 380,
+      mass: 0.6,
+      useNativeDriver: true,
+    }).start();
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => to(0.97)}
+      onPressOut={() => to(1)}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
 // ── Styles ───────────────────────────────────────────────────────────────────
 
+const AVATAR = 76;
+
 const s = StyleSheet.create({
-  sheetAvatar: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 1.5,
+  body: {
+    paddingHorizontal: 22,
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
+  center: {
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
-    marginBottom: 12,
   },
-  sheetAvatarImg:      { width: 76, height: 76, borderRadius: 38 },
-  sheetAvatarGradient: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center' },
-  sheetAvatarLetter:   { fontSize: 28, fontWeight: '800', letterSpacing: -0.5, color: '#FFF' },
-  sheetName: { fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
-  sheetSub:  { fontSize: 13, marginTop: 3 },
-
-  sheetGroup: {
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  sheetGroupRow: {
+  eyebrow: { fontSize: 15, fontWeight: '500' },
+  identity: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    gap: 16,
+    marginTop: 14,
   },
-  sheetGroupIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+  // Hairline ring with a gap around the avatar.
+  ring: {
+    padding: 3,
+    borderRadius: AVATAR / 2 + 4,
+    borderWidth: 1,
+  },
+  avatar: {
+    width: AVATAR,
+    height: AVATAR,
+    borderRadius: AVATAR / 2,
+    overflow: 'hidden',
+  },
+  letter: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, color: '#FFF' },
+  badge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetGroupLabel:   { flex: 1, fontSize: 15, fontWeight: '500' },
-  sheetGroupDivider: { height: StyleSheet.hairlineWidth, marginLeft: 60 },
+  identityText: { flex: 1 },
+  name: { fontSize: 30, fontWeight: '600', letterSpacing: -0.9 },
+  caption: { fontSize: 15, marginTop: 2 },
+  actions: { marginTop: 28, gap: 10 },
+  cta: {
+    height: 56,
+    borderRadius: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  ctaText: { fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
+  remove: {
+    marginTop: 20,
+    height: 48,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  removeText: { fontSize: 16, fontWeight: '600' },
 
   viewerBg: {
     flex: 1,
