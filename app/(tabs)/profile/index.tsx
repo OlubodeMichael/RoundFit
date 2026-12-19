@@ -25,6 +25,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { usePostHog } from 'posthog-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -111,10 +112,23 @@ export default function ProfileScreen() {
     toast.success('Tour restarted', 'It will start on Home in a moment.');
   };
 
-  const handleSignOut = () => {
+  const signOutNow = () => {
     posthog.capture('user_signed_out');
     posthog.reset();
     signOut();
+  };
+
+  /** Asks first: a stray tap shouldn't throw someone out of the app. */
+  const handleSignOut = () => {
+    Alert.alert(
+      'Log out of RoundFit?',
+      "Your data stays safe. You'll need to sign in again to use the app.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Log Out', style: 'destructive', onPress: signOutNow },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (
@@ -253,13 +267,16 @@ export default function ProfileScreen() {
 
       {/* ── Session ───────────────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Session">
-        <ProfileRow P={P} icon={LogOut} label="Log Out" color="#EF4444" hideChevron bold filled
+        {/* Leaving isn't destructive: a normal row like the rest of Profile. */}
+        <ProfileRow P={P} icon={LogOut} label="Log Out" iconBg="#8E8E93" hideChevron
           onPress={handleSignOut} />
       </ProfileGroup>
 
       {/* ── Danger Zone ───────────────────────────────────────────────── */}
       <ProfileGroup P={P} title="Danger Zone">
-        <ProfileRow P={P} icon={Trash2} label="Delete Account" color="#EF4444" hideChevron bold filled
+        {/* The one red row: iOS system red tile; label red tuned for 4.5:1 contrast. */}
+        <ProfileRow P={P} icon={Trash2} label="Delete Account" iconBg="#FF3B30"
+          color={P.isDark ? '#FF6961' : '#D92D20'} hideChevron
           onPress={() => setDeleteModalOpen(true)} />
       </ProfileGroup>
 
